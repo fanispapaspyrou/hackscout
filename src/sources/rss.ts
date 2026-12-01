@@ -15,11 +15,21 @@ import type { Source, SourceResult } from "./types.js";
 /** Items read per feed run; feeds list their newest first, and older items were seen already. */
 const MAX_ITEMS = 100;
 
+/** Longest feed text kept per item as listing text (stored on the event row). */
+const MAX_LISTING_CHARS = 20_000;
+
+/** Link targets kept per item (the application form is usually among the first). */
+const MAX_LINKS = 30;
+
 export interface FeedEntry {
   title: string;
   link: string | null;
   id: string | null;
   categories: string[];
+  /** The item's own text (full post if the feed carries it, else its summary), markup dropped. */
+  summary: string | null;
+  /** Absolute http(s) link targets in that text (markup drops them from `summary`). */
+  links: string[];
 }
 
 /** Text content of an element: CDATA unwrapped, markup dropped, entities decoded. */
@@ -49,6 +59,37 @@ function childText(xml: string, tag: string): string | null {
   const text = elementText(element);
   return text === "" ? null : text;
 }
+
+interface Body {
+  summary: string | null;
+  links: string[];
+}
+
+/**
+ * Text and links of an HTML body (`content:encoded`, `description`, Atom `content`): feeds put the
+ * post's HTML in CDATA or escape it, so markup is dropped after decoding as well.
+ */
+function bodyText(xml: string, tag: string): Body | null {
+  const html = childText(xml, tag);
+  if (html === null) return null;
+  const visible = html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, " ");
+  const plain = cleanText(decodeEntities(visible.replace(/<[^>]*>/g, " ")));
+  if (plain === "") return null;
+  const links = new Set<string>();
+  for (const anchor of visible.matchAll(/<a\s[^>]*>/gi)) {
+    const href = attribute(anchor[0], "href");
+    if (href === null) continue;
+    try {
+      const url = new URL(href);
+      if (url.protocol === "https:" || url.protocol === "http:") links.add(url.toString());
+    } catch {
+      // relative or malformed: not usable as evidence of an absolute link
+    }
+  }
+  return { summary: plain, links: [...links].slice(0, MAX_LINKS) };
+}
+
+const NO_BODY: Body = { summary: null, links: [] };
 
 function attribute(element: string, name: string): string | null {
   const value = new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)')`).exec(element);
@@ -83,6 +124,7 @@ export function parseFeed(xml: string): FeedEntry[] {
       categories: children(item, "category")
         .map(elementText)
         .filter((c) => c !== ""),
+      ...(bodyText(item, "content:encoded") ?? bodyText(item, "description") ?? NO_BODY),
     }));
   }
   return children(body, "entry").map((entry) => ({
@@ -92,7 +134,20 @@ export function parseFeed(xml: string): FeedEntry[] {
     categories: children(entry, "category")
       .map((c) => attribute(c, "term") ?? "")
       .filter((c) => c !== ""),
+    ...(bodyText(entry, "content") ?? bodyText(entry, "summary") ?? NO_BODY),
   }));
+}
+
+/**
+ * The feed's own text for an item: extraction evidence when the item's page refuses us (401/403).
+ * Some sites (Opportunity Desk) block automated page reads but serve the full post in their feed.
+ */
+export function feedListingText(entry: FeedEntry, summary: string): string {
+  const lines = [`Post: ${entry.title}`];
+  if (entry.link !== null) lines.push(`Post page: ${entry.link}`);
+  if (entry.links.length > 0) lines.push(`Links in the post: ${entry.links.join(" ")}`);
+  lines.push("", summary.slice(0, MAX_LISTING_CHARS));
+  return lines.join("\n");
 }
 
 /**
@@ -143,6 +198,7 @@ export class RssSource implements Source {
         prizes: null,
         tags: entry.categories,
         unverifiedFields: ["dates", "location", "access"],
+        ...(entry.summary === null ? {} : { listingText: feedListingText(entry, entry.summary) }),
       });
     }
     assertReadable(read.length, unreadable);
