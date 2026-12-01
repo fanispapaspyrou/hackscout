@@ -18,7 +18,12 @@ describe("RssSource", () => {
     }).fetch();
     expect(warnings).toEqual([]);
     expect(items).toHaveLength(3);
-    expect(items[0]).toEqual({
+    const { listingText, ...first } = items[0] ?? {};
+    // The feed's excerpt: the fallback evidence when Opportunity Desk refuses the page (403).
+    expect(listingText).toMatch(
+      /^Post: Apply to join the ITU Secretary-General’s Youth Advisory Board\nPost page: https:\/\/opportunitydesk\.org\/2026\/11\/23\/itu-secretary-general-youth-advisory-board-2\/\n\nDeadline: January 15, 2027 Applications are open/,
+    );
+    expect(first).toEqual({
       source: "rss",
       sourceId: "https://opportunitydesk.org/?p=180437",
       url: "https://opportunitydesk.org/2026/11/23/itu-secretary-general-youth-advisory-board-2/",
@@ -72,8 +77,32 @@ describe("RssSource", () => {
         link: "https://example.org/events/1?a=1&b=2",
         id: "tag:example.org,2026:1",
         categories: ["AI"],
+        summary: null,
+        links: [],
       },
     ]);
+  });
+
+  it("prefers the full post (content:encoded / Atom content) over the short summary", () => {
+    const rss = `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+      <item><title>A</title><link>https://example.org/a</link>
+        <description>Short excerpt</description>
+        <content:encoded><![CDATA[<p>Full <b>post</b>: deadline March 1, 2027. <a href="https://forms.example.org/apply?x=1&amp;y=2">Apply</a> <a href="/rel">rel</a></p><script>var tracking = 1;</script>]]></content:encoded>
+      </item>
+      <item><title>B</title><link>https://example.org/b</link><description>Only excerpt</description></item>
+      <item><title>C</title><link>https://example.org/c</link></item>
+    </channel></rss>`;
+    const entries = parseFeed(rss);
+    expect(entries[0]?.links).toEqual(["https://forms.example.org/apply?x=1&y=2"]);
+    expect(entries.map((entry) => entry.summary)).toEqual([
+      "Full post : deadline March 1, 2027. Apply rel",
+      "Only excerpt",
+      null,
+    ]);
+    const atom = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>D</title>
+      <link href="https://example.org/d"/><summary>Sum</summary><content type="html">Body text</content>
+      </entry></feed>`;
+    expect(parseFeed(atom)[0]?.summary).toBe("Body text");
   });
 
   it("fails the whole source when the response is not a feed", async () => {

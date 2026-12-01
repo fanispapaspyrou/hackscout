@@ -22,7 +22,13 @@ export function applyRules(event: ScoutedEvent, criteria: Criteria, now: Date): 
   const excluded = criteria.keywords.exclude.find(matches);
   if (excluded !== undefined) return { keep: false, reason: `excluded keyword "${excluded}"` };
 
-  if (criteria.keywords.include.length > 0 && !criteria.keywords.include.some(matches)) {
+  // The event's type counts as an include match too: "hackathon" in the list keeps "DeltaHacks"
+  // (type hackathon) even though its title never says the word. Exclusions are checked against the
+  // text only, so excluding a type's name never drops a whole type (use eventTypes for that).
+  const typeName = event.type.replace(/_/g, " ");
+  const included = (keyword: string): boolean =>
+    matches(keyword) || containsPhrase(typeName, keyword);
+  if (criteria.keywords.include.length > 0 && !criteria.keywords.include.some(included)) {
     return { keep: false, reason: "no include keyword" };
   }
 

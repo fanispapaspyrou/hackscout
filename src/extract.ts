@@ -86,7 +86,13 @@ Rules:
 - register_url: the absolute URL of the registration or application form, exactly as linked on the page.
 - register_steps: one short sentence on how to register or apply.
 - cost, travel_support, prizes, eligibility: short phrases as the page states them.
-- worth: score 0-10 (integer) for how worth attending this is for the person below, and a one-line reason. Weigh topic fit, hands-on value, prizes, eligibility and distance from home; travel funding counts in favour of far-away events.
+- worth: score 0-10 (integer) for how much taking part would actually move the person below forward, and a one-line reason. The person wants a few strong events, not a different event every week, so be demanding. Scale:
+  9-10 exceptional: selective or prestigious, a strong international field, and a clear payoff (large prizes, accelerator or investor access, funded travel, people they could not otherwise meet).
+  7-8 strong: worth giving up a weekend for: serious prizes or sponsors, a capable field, hands-on building, and a realistic chance for this person to place, be selected or stand out.
+  5-6 decent but ordinary: fine, not worth rearranging plans for.
+  3-4 weak: small or local-only, beginner-level, no prizes, passive (talks, panels), or off-topic.
+  0-2 not for them: not eligible, closed to them, or irrelevant.
+  Weigh topic fit, hands-on value, prizes and payoff, eligibility, and the realistic chance of winning or being selected: a huge open online hackathon with thousands of entrants and a few prizes gives little real chance, while a selective or mid-sized event with a strong field is worth more. Distance and travel cost count against an event unless travel is funded.
 
 The person:
 Profile: ${criteria.profile.trim()}
@@ -99,7 +105,9 @@ Listing (from ${event.source}): "${event.title}", location "${event.locationText
 Page URL: ${page.url}${page.truncated ? "\n(The page text was cut at the end because it is long.)" : ""}${
     page.kind === "listing"
       ? `\n(The event page could not be read, so the text below is ${event.source}'s listing data for the event, not its page. Treat it as the page. Its "status" describes the submission period, not who may take part: set access only if the text says who can join. It has no registration deadline: leave apply_deadline null unless the text states one. Listing data usually lacks travel support, eligibility and cost: when it doesn't mention them they are unknown, not absent, so don't count their absence against the event's worth score. Anything it does state (e.g. an invite-only requirement) counts normally.)`
-      : ""
+      : page.kind === "feed"
+        ? `\n(The event page could not be read, so the text below is the post's own text from the site's feed, often only an excerpt, not the full page. Treat it as the page: read every field it states, including the application deadline. Fields it doesn't mention (prizes, travel support, eligibility, cost, dates) are unknown, not absent, so don't count their absence against the event's worth score.)`
+        : ""
   }
 
 <page>

@@ -241,14 +241,22 @@ export async function enrichPending(
       const blocked = error instanceof HttpError && BLOCKED_STATUSES.has(error.status);
       if (blocked && event.listingText !== undefined) {
         // Weaker evidence than the page, but real data: fields it lacks stay unverified.
-        page = listingPage(event.canonicalUrl, event.listingText);
+        page = listingPage(
+          event.canonicalUrl,
+          event.listingText,
+          event.source === "rss" ? "feed" : "listing",
+        );
         fromListing++;
       } else {
         errors.push(`${label}: page fetch failed: ${message(error)}`);
         if (blocked)
           blockedBySource.set(event.source, (blockedBySource.get(event.source) ?? 0) + 1);
-        // A gone page counts against the event; anything else (site down today) is just retried.
-        if (error instanceof HttpError && GONE_STATUSES.has(error.status)) {
+        // A gone page counts against the event, and so does a blocked RSS post with no text to read:
+        // feeds list only their newest posts, so it would otherwise wait forever. Other sources
+        // re-list their events while upcoming (and may gain listing text), so they are just retried,
+        // as is anything else (site down today).
+        const gone = error instanceof HttpError && GONE_STATUSES.has(error.status);
+        if (gone || (blocked && event.source === "rss")) {
           await store.failExtraction(event.id, MAX_EXTRACT_ATTEMPTS, now());
         } else {
           await store.deferExtraction(event.id, now());
@@ -264,7 +272,7 @@ export async function enrichPending(
     const stored = await store.getExtraction(page.cacheKey);
     // Listing text is refreshed while the event waits; an answer about an older listing is stale.
     const cached =
-      stored !== null && page.kind === "listing" && stored.contentHash !== page.contentHash
+      stored !== null && page.kind !== "page" && stored.contentHash !== page.contentHash
         ? null
         : stored;
     const cachedExtraction = cached === null ? null : parseExtraction(cached.rawJson);
@@ -400,12 +408,16 @@ export async function enrichPending(
   }
   for (const [source, count] of blockedBySource) {
     if (count < PAGES_BLOCKED_NOTICE_AFTER) continue;
-    // Once a month per source: these events wait (retried every run) until the sites let us in.
+    // Once a month per source. RSS events are dropped after MAX_EXTRACT_ATTEMPTS; others wait.
     await sendNoticeOnce(
       deps,
       `pages-blocked:${source}:${startedAt.toISOString().slice(0, 7)}`,
       escapeHtml(
-        `⚠️ Hackscout: ${String(count)} event pages from source "${source}" refused us this run (HTTP 401/403), so those events can't be checked or alerted. They are retried every run.`,
+        `⚠️ Hackscout: ${String(count)} event pages from source "${source}" refused us this run (HTTP 401/403), so those events can't be checked or alerted. ${
+          source === "rss"
+            ? `Each is tried ${String(MAX_EXTRACT_ATTEMPTS)} times, then dropped.`
+            : "They are retried every run."
+        }`,
       ),
       errors,
     );

@@ -1,9 +1,12 @@
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import type { Store } from "../../src/db/store.js";
 import { MAX_EXTRACT_ATTEMPTS } from "../../src/enrich.js";
 import { HttpError, type Http } from "../../src/http.js";
 import { LlmError, type LlmClient } from "../../src/llm.js";
 import { createReplayDeps, runPipeline } from "../../src/scout.js";
+import { RssSource } from "../../src/sources/rss.js";
+import { PageHttp } from "../sources/page-http.js";
 
 const FIXTURE = "test/fixtures/replay-basic";
 const ATHENS = "https://athens-robotics.devpost.com/";
@@ -410,10 +413,140 @@ describe("extraction stage (M2) in replay mode", () => {
         deps.messenger.sent.filter((sent) => sent.html.includes("refused us this run"));
       expect(notices()).toHaveLength(1);
       expect(notices()[0]?.html).toContain("3 event pages from source &quot;devpost&quot;");
+      // Devpost re-lists its events while upcoming: they wait instead of being dropped.
+      expect(notices()[0]?.html).toContain("They are retried every run.");
       await runPipeline({ ...deps, http, sources });
       expect(notices()).toHaveLength(1);
+      for (let run = 0; run < MAX_EXTRACT_ATTEMPTS; run++) {
+        await runPipeline({ ...deps, http, sources });
+      }
+      const later = await runPipeline({ ...deps, http, sources });
+      expect(later.errors.filter((e) => e.includes("page fetch failed"))).toHaveLength(3);
     } finally {
       deps.store.close();
     }
+  });
+
+  describe("RSS post pages that refuse us (Opportunity Desk)", () => {
+    const FEED = "https://opportunitydesk.org/feed/";
+    const ITU =
+      "https://opportunitydesk.org/2026/11/23/itu-secretary-general-youth-advisory-board-2/";
+
+    /** Replay deps reading only the recorded Opportunity Desk feed, every post page answering 403. */
+    // Stored (canonical) URL: no trailing slash.
+    const ITU_KEY = `${ITU.replace(/\/$/, "")}#listing`;
+
+    async function feedDeps(keepListing: boolean, onlyItu: boolean) {
+      const deps = await createReplayDeps(FIXTURE);
+      const xml = await readFile("test/fixtures/rss/opportunitydesk.xml", "utf8");
+      const feed = new RssSource(new PageHttp({ [FEED]: xml }), {
+        url: FEED,
+        name: "Opportunity Desk",
+      });
+      const sources = [
+        {
+          name: feed.name,
+          fetch: async () => {
+            const result = await feed.fetch();
+            const items = result.items
+              .filter((item) => !onlyItu || item.url === ITU)
+              .map((item) => {
+                const copy = { ...item };
+                if (!keepListing) delete copy.listingText;
+                return copy;
+              });
+            return { ...result, items };
+          },
+        },
+      ];
+      const http = override<Http, "getText">(deps.http, "getText", (url) =>
+        url.startsWith("https://opportunitydesk.org/")
+          ? Promise.reject(new HttpError(`GET ${url} failed: HTTP 403`, 403))
+          : deps.http.getText(url),
+      );
+      const criteria = {
+        ...deps.criteria,
+        eventTypes: [...deps.criteria.eventTypes, "other" as const, "fellowship" as const],
+        keywords: { include: [], exclude: [] },
+      };
+      return { ...deps, sources, http, criteria };
+    }
+
+    it("extracts from the feed's own text, reading access and the deadline", async () => {
+      const deps = await feedDeps(true, true);
+      const field = (value: string | null, evidence: string | null) => ({
+        value,
+        evidence,
+        confidence: "high",
+      });
+      const answer = {
+        organiser: field(null, null),
+        start: field(null, null),
+        end: field(null, null),
+        timezone: field(null, null),
+        location: field(null, null),
+        city: field(null, null),
+        country: field(null, null),
+        attendance: field(null, null),
+        access: field("application", "Applications are open for join the ITU Secretary-General"),
+        register_url: field(ITU, `Post page: ${ITU}`),
+        register_steps: field(null, null),
+        apply_deadline: field("2027-01-15", "Deadline: January 15, 2027"),
+        results_date: field(null, null),
+        cost: field(null, null),
+        travel_support: field(null, null),
+        prizes: field(null, null),
+        eligibility: field(null, null),
+        worth: { score: 4, reason: "Advisory board, not hands-on building." },
+      };
+      const prompts: string[] = [];
+      const llm = override<LlmClient, "complete">(deps.llm, "complete", (request) => {
+        if (request.url !== ITU_KEY) return deps.llm.complete(request);
+        prompts.push(request.prompt);
+        return Promise.resolve({
+          text: JSON.stringify(answer),
+          stopReason: "end_turn",
+          usage: { inputTokens: 500, outputTokens: 400 },
+        });
+      });
+      try {
+        const run = await runPipeline({ ...deps, llm });
+        expect(run.errors).toContain(
+          "1 event pages blocked (HTTP 401/403): fell back to the source's listing data",
+        );
+        expect(prompts).toHaveLength(1);
+        expect(prompts[0]).toContain("the post's own text from the site's feed");
+        expect(prompts[0]).toContain("Deadline: January 15, 2027 Applications are open");
+        expect(prompts[0]).not.toContain("It has no registration deadline");
+        // Unlike Devpost listing data, the post's own wording verifies access and the deadline.
+        const stored = await deps.store.getEvent(1);
+        expect(stored).toMatchObject({
+          status: "below_threshold",
+          accessType: "application",
+          score: 4,
+        });
+        expect(stored?.applyDeadline).toMatch(/^2027-01-1[56]T/);
+        expect(stored?.unverifiedFields).not.toContain("access");
+        expect(await deps.store.getExtraction(ITU_KEY)).not.toBeNull();
+      } finally {
+        deps.store.close();
+      }
+    });
+
+    it("drops blocked posts with no text after MAX_EXTRACT_ATTEMPTS runs", async () => {
+      const deps = await feedDeps(false, false);
+      try {
+        const fetchFailures = async () =>
+          (await runPipeline(deps)).errors.filter((e) => e.includes("page fetch failed")).length;
+        expect(await fetchFailures()).toBe(3);
+        const notice = deps.messenger.sent.find((sent) => sent.html.includes("refused us"));
+        expect(notice?.html).toContain("Each is tried 3 times, then dropped.");
+        for (let run = 1; run < MAX_EXTRACT_ATTEMPTS; run++) expect(await fetchFailures()).toBe(3);
+        // Feeds list only their newest posts: without this the events would wait forever.
+        expect(await fetchFailures()).toBe(0);
+      } finally {
+        deps.store.close();
+      }
+    });
   });
 });

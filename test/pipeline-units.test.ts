@@ -133,6 +133,29 @@ describe("applyRules", () => {
     });
   });
 
+  it("counts the event type as an include keyword, but never as an exclude one", () => {
+    const byType = (include: string[], exclude: string[], overrides: Partial<SourceItem>) => {
+      const typed: Criteria = {
+        ...criteria,
+        eventTypes: ["hackathon", "summer_school", "conference"],
+        keywords: { include, exclude },
+      };
+      return applyRules(normalizeItem(item(overrides), typed), typed, now);
+    };
+    // Title has no include word, but the event is a hackathon.
+    expect(byType(["hackathon"], [], { title: "DeltaHacks 12" })).toEqual({ keep: true });
+    // Multi-word types match with spaces ("summer_school" → "summer school").
+    expect(
+      byType(["summer school"], [], { title: "IIASA Young Scientists", type: "summer_school" }),
+    ).toEqual({ keep: true });
+    // Another type does not match.
+    expect(byType(["hackathon"], [], { title: "Policy Forum", type: "conference" }).keep).toBe(
+      false,
+    );
+    // Excluding a type's name does not drop the type.
+    expect(byType(["AI"], ["hackathon"], { title: "AI Build Night" })).toEqual({ keep: true });
+  });
+
   it("keeps an open hackathon that started before today but ends later", () => {
     expect(rule({ startDate: "2026-11-01", endDate: "2026-12-20" })).toEqual({ keep: true });
   });

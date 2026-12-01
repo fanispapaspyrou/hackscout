@@ -8,9 +8,11 @@ export interface Page {
   /**
    * "page": the event's own web page. "listing": the source's listing data, used when the page
    * blocks us; weaker evidence, cached and logged under its own key so it never stands in for a
-   * real page extraction later.
+   * real page extraction later. "feed": the post's own text from its site's feed (often an
+   * excerpt), used the same way; unlike listing data it is the organiser's own wording, so it can
+   * state access, deadlines and links like a page can.
    */
-  kind: "page" | "listing";
+  kind: "page" | "listing" | "feed";
   /** Key for the extraction cache, the LLM call log and replay fixtures. */
   cacheKey: string;
   /** Readable text: visible text plus any JSON-LD event data, whitespace collapsed. */
@@ -112,7 +114,11 @@ export function readPage(url: string, html: string): Page {
 }
 
 /** A source's listing text standing in for a blocked event page (see Page.kind). */
-export function listingPage(url: string, listing: string): Page {
+export function listingPage(
+  url: string,
+  listing: string,
+  kind: "listing" | "feed" = "listing",
+): Page {
   let text = listing;
   const truncated = text.length > MAX_PAGE_CHARS;
   if (truncated) text = text.slice(0, MAX_PAGE_CHARS);
@@ -126,7 +132,7 @@ export function listingPage(url: string, listing: string): Page {
   }
   return {
     url,
-    kind: "listing",
+    kind,
     cacheKey: `${url}#listing`,
     text,
     truncated,
