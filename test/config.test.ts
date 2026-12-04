@@ -7,7 +7,13 @@ describe("parseCriteria", () => {
     const criteria = parseCriteria(await readFile("criteria.example.yaml", "utf8"));
     expect(criteria.home.country).toBe("Greece");
     expect(criteria.minScore.abroad).toBe(9);
-    expect(criteria.sources.map((s) => s.kind)).toEqual(["devpost", "mlh"]);
+    expect(criteria.sources.map((s) => s.kind)).toEqual([
+      "devpost",
+      "mlh",
+      "luma-nearby",
+      "hacktrack",
+    ]);
+    expect(criteria.home.cityAliases).toContain("Athina");
   });
 
   it("rejects unknown keys and bad sources with a readable error", () => {
@@ -69,6 +75,26 @@ describe("parseCriteria", () => {
       parseCriteria(
         `${base}sources: [{kind: rss, url: "https://a.org/f", name: A, type: party}]\n`,
       ),
+    ).toThrow(ConfigError);
+  });
+
+  it("takes Luma nearby searches, HackTrack and home city aliases", () => {
+    const base = `profile: x\ninterests: [ai]\neventTypes: [hackathon]\nhome: {city: Athens, country: Greece, timezone: Europe/Athens, cityAliases: [Athina, Glyfada]}\n`;
+    const criteria = parseCriteria(
+      `${base}sources:\n  - {kind: luma-nearby, name: Athens, latitude: 37.98, longitude: 23.73}\n  - {kind: hacktrack}\n`,
+    );
+    expect(criteria.home.cityAliases).toEqual(["Athina", "Glyfada"]);
+    expect(criteria.sources).toEqual([
+      { kind: "luma-nearby", name: "Athens", latitude: 37.98, longitude: 23.73 },
+      { kind: "hacktrack" },
+    ]);
+    expect(() =>
+      parseCriteria(
+        `${base}sources: [{kind: luma-nearby, name: A, latitude: 1, longitude: 2}, {kind: luma-nearby, name: A, latitude: 3, longitude: 4}]\n`,
+      ),
+    ).toThrow(/duplicate source "luma-nearby: A"/);
+    expect(() =>
+      parseCriteria(`${base}sources: [{kind: luma-nearby, name: A, latitude: 91, longitude: 2}]\n`),
     ).toThrow(ConfigError);
   });
 

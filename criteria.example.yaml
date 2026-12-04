@@ -11,6 +11,11 @@ home:
   city: Athens
   country: Greece
   timezone: Europe/Athens
+  # Other names that count as the home city: local spellings and metro-area towns (Luma writes
+  # "Athina" and suburb names like "Glifada").
+  cityAliases: [Athina, Αθήνα, Glyfada, Glifada, Kifisia, Marousi, Maroussi, Chalandri, Halandri,
+                Nea Ionia, Nea Filadelfia, Elliniko, Piraeus, Peiraias, Kallithea, Neo Psychiko,
+                Psychiko, Nea Smyrni, Palaio Faliro, Vouliagmeni, Spata, Dafni]
 # Minimum worth score (0-10) per location tier.
 minScore: { local: 5, country: 7, abroad: 9, online: 6 }
 dateWindowDays: 180
@@ -25,6 +30,13 @@ limits:
 sources:
   - kind: devpost
   - kind: mlh
+  # Every public Luma event near a point (what Luma's Discover page shows for that area).
+  - kind: luma-nearby
+    name: Athens
+    latitude: 37.9838
+    longitude: 23.7275
+  # Hackathons across Europe (hacktrack-eu.vercel.app, community-maintained).
+  - kind: hacktrack
   # Feeds need a `name` (shown in errors and "source broken" notices instead of the URL, which may
   # hold a secret token) and take an optional `type` (used when an item's title names no event
   # type; defaults: luma → meetup, rss/ics → other).

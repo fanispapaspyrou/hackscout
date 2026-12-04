@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "api_id": "evt-jeVrUBFE6ZbdkNP",
+      "event": {
+        "api_id": "evt-jeVrUBFE6ZbdkNP",
+        "name": "Feel the AGI",
+        "url": "z1h58d0x",
+        "start_at": "2027-01-15T16:00:00.000Z",
+        "end_at": "2027-01-15T19:00:00.000Z",
+        "timezone": "Europe/Athens",
+        "location_type": "offline",
+        "geo_address_info": {
+          "city": "Athina",
+          "country": "Greece",
+          "full_address": "Valaoritou 17, Athina 106 71, Greece",
+          "city_state": "Athina, Greece",
+          "country_code": "GR"
+        }
+      },
+      "calendar": {
+        "name": "Personal"
+      }
+    }
+  ],
+  "has_more": false,
+  "next_cursor": null
+}

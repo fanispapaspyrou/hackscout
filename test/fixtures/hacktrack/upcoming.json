@@ -1,0 +1,30 @@
+{
+  "data": [
+    {
+      "id": "2e93c354-202a-4685-b892-ed25b048ff1e",
+      "name": "Ahead of Time: A Hackathon by Mistral and ClickHouse",
+      "city": "Paris",
+      "country_code": "FR",
+      "date_start": "2026-12-05T00:00:00+00:00",
+      "date_end": "2026-12-05T00:00:00+00:00",
+      "topics": [],
+      "notes": null,
+      "url": "https://luma.com/clickh-mistral-hack-paris",
+      "status": "upcoming",
+      "is_new": false
+    },
+    {
+      "id": "e1fc257a-d61b-4d15-ab5b-348523327532",
+      "name": "Forgis x NVIDIA Physical AI Hackathon",
+      "city": "Zurich",
+      "country_code": "CH",
+      "date_start": "2026-12-11T17:00:00+00:00",
+      "date_end": "2026-12-13T22:59:59+00:00",
+      "topics": ["AI"],
+      "notes": null,
+      "url": "https://luma.com/oj617tvc",
+      "status": "upcoming",
+      "is_new": false
+    }
+  ]
+}

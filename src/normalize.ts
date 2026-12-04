@@ -99,7 +99,10 @@ export function locationTier(
   home: Criteria["home"],
 ): { tier: LocationTier; certain: boolean } {
   if (item.isOnline) return { tier: "online", certain: true };
-  const hasCity = containsPhrase(item.locationText, home.city);
+  // Aliases cover other spellings and the metro area ("Athina", "Glyfada"); the city alone is ambiguous.
+  const hasCity = [home.city, ...(home.cityAliases ?? [])].some((name) =>
+    containsPhrase(item.locationText, name),
+  );
   const hasCountry = containsPhrase(item.locationText, home.country);
   if (hasCity && hasCountry) return { tier: "local", certain: true };
   if (hasCountry) return { tier: "country", certain: true };
