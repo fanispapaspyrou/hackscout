@@ -40,6 +40,8 @@ export const criteriaSchema = z.strictObject({
   home: z.strictObject({
     city: z.string().min(1),
     country: z.string().min(1),
+    /** Other names that count as the home city: spellings (Athina) and metro-area towns (Glyfada). */
+    cityAliases: z.array(z.string().trim().min(1)).optional(),
     timezone: z.string().refine(isValidTimeZone, "must be an IANA time zone, e.g. Europe/Athens"),
   }),
   calendar: z
@@ -72,6 +74,14 @@ export const criteriaSchema = z.strictObject({
         z.strictObject({ kind: z.literal("luma"), ...feedOptions }),
         z.strictObject({ kind: z.literal("rss"), ...feedOptions }),
         z.strictObject({ kind: z.literal("ics"), ...feedOptions }),
+        // Every public Luma event near a point (Luma's Discover search), e.g. Athens.
+        z.strictObject({
+          kind: z.literal("luma-nearby"),
+          name: z.string().trim().min(1),
+          latitude: z.number().min(-90).max(90),
+          longitude: z.number().min(-180).max(180),
+        }),
+        z.strictObject({ kind: z.literal("hacktrack") }),
       ]),
     )
     .min(1)
@@ -81,7 +91,7 @@ export const criteriaSchema = z.strictObject({
       const names = new Set<string>();
       const urls = new Set<string>();
       for (const [index, source] of sources.entries()) {
-        const key = "url" in source ? feedName(source.kind, source) : source.kind;
+        const key = "name" in source ? feedName(source.kind, source) : source.kind;
         if (names.has(key)) {
           ctx.addIssue({ code: "custom", path: [index], message: `duplicate source "${key}"` });
         }

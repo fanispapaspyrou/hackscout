@@ -1,0 +1,50 @@
+{
+  "entries": [
+    {
+      "api_id": "evt-Zlh13XqEZMrdv1W",
+      "event": {
+        "api_id": "evt-Zlh13XqEZMrdv1W",
+        "name": "Lovable x Side Quest Hackathon: AI for Human Connection",
+        "url": "kxirntqt",
+        "start_at": "2026-12-06T09:00:00.000Z",
+        "end_at": "2026-12-06T13:00:00.000Z",
+        "timezone": "Europe/Athens",
+        "location_type": "offline",
+        "geo_address_info": {
+          "city": "Nea Ionia",
+          "country": "Greece",
+          "full_address": "Zone01 Athens, Kidonion 136, Nea Ionia 142 34, Greece",
+          "city_state": "Nea Ionia, Greece",
+          "country_code": "GR"
+        }
+      },
+      "calendar": {
+        "name": "Lovable Events - Greece"
+      }
+    },
+    {
+      "api_id": "evt-na4koD8UYnPT5PU",
+      "event": {
+        "api_id": "evt-na4koD8UYnPT5PU",
+        "name": "Codex Community Meetup — Athens",
+        "url": "u3u5o6qh",
+        "start_at": "2026-12-17T16:00:00.000Z",
+        "end_at": "2026-12-17T19:00:00.000Z",
+        "timezone": "Europe/Athens",
+        "location_type": "offline",
+        "geo_address_info": {
+          "city": "Athina",
+          "country": "Greece",
+          "full_address": "WHEN Hub, Sokratous 29, Athina 105 52, Greece",
+          "city_state": "Athina, Greece",
+          "country_code": "GR"
+        }
+      },
+      "calendar": {
+        "name": "Personal"
+      }
+    }
+  ],
+  "has_more": true,
+  "next_cursor": "cursor-page-2"
+}

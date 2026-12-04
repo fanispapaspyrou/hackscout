@@ -96,6 +96,17 @@ describe("locationTier", () => {
   });
 });
 
+describe("locationTier with city aliases", () => {
+  const home = { ...criteria.home, cityAliases: ["Athina", "Glyfada"] };
+  it.each([
+    ["WHEN Hub, Sokratous 29, Athina 105 52, Greece", "local", true],
+    ["Glyfada, Greece", "local", true],
+    ["Patras, Greece", "country", true],
+  ] as const)("%s → %s", (locationText, tier, certain) => {
+    expect(locationTier({ isOnline: false, locationText }, home)).toEqual({ tier, certain });
+  });
+});
+
 describe("normalizeItem", () => {
   it("reads date-only listings in the home zone and flags the time", () => {
     const event = normalizeItem(item(), criteria);

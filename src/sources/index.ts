@@ -1,6 +1,8 @@
 import type { Criteria } from "../config.js";
 import type { Http } from "../http.js";
 import { DevpostSource } from "./devpost.js";
+import { HackTrackSource } from "./hacktrack.js";
+import { LumaNearbySource } from "./luma-nearby.js";
 import { IcsSource } from "./ics.js";
 import { LumaSource } from "./luma.js";
 import { MlhSource } from "./mlh.js";
@@ -22,6 +24,10 @@ export function buildSources(criteria: Criteria, http: Http, now: () => Date): S
         return new RssSource(http, config);
       case "ics":
         return new IcsSource(http, config, zone);
+      case "luma-nearby":
+        return new LumaNearbySource(http, config, zone);
+      case "hacktrack":
+        return new HackTrackSource(http, criteria.home);
     }
   });
 }
