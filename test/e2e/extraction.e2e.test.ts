@@ -2,9 +2,11 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import type { Store } from "../../src/db/store.js";
 import { MAX_EXTRACT_ATTEMPTS } from "../../src/enrich.js";
+import { FakeScraper, FirecrawlFallbackHttp, ScrapeBudget } from "../../src/firecrawl.js";
 import { HttpError, type Http } from "../../src/http.js";
 import { LlmError, type LlmClient } from "../../src/llm.js";
 import { createReplayDeps, runPipeline } from "../../src/scout.js";
+import { PageSource } from "../../src/sources/page.js";
 import { RssSource } from "../../src/sources/rss.js";
 import { PageHttp } from "../sources/page-http.js";
 
@@ -548,5 +550,81 @@ describe("extraction stage (M2) in replay mode", () => {
         deps.store.close();
       }
     });
+  });
+});
+
+describe("Firecrawl fallback and page sources in replay mode", () => {
+  const OPENAI = "https://openai-builders.devpost.com/";
+
+  async function blockedOpenAi(pages: Record<string, string>) {
+    const deps = await createReplayDeps(FIXTURE);
+    const plain = override<Http, "getText">(deps.http, "getText", (url) =>
+      url === OPENAI
+        ? Promise.reject(new HttpError(`GET ${url} failed: HTTP 403`, 403))
+        : deps.http.getText(url),
+    );
+    const budget = new ScrapeBudget(deps.store, { perMonth: 10, perRun: 5 }, deps.now);
+    const scraper = new FakeScraper(pages);
+    const http = new FirecrawlFallbackHttp(plain, scraper, budget);
+    return { deps, http, budget, scraper };
+  }
+
+  it("reads a blocked event page through Firecrawl instead of the listing", async () => {
+    const recorded = await (await createReplayDeps(FIXTURE)).http.getText(OPENAI);
+    const { deps, http, budget } = await blockedOpenAi({ [OPENAI]: recorded });
+    try {
+      const run = await runPipeline({ ...deps, http, scrapeBudget: budget });
+      expect(run.alertsSent).toBe(2);
+      expect(run.errors).toEqual(["Firecrawl: 1 pages (1 read, 0 failed); 1/10 this month"]);
+      expect(await deps.store.getExtraction(OPENAI)).not.toBeNull();
+      expect(await deps.store.getExtraction(`${OPENAI}#listing`)).toBeNull();
+    } finally {
+      deps.store.close();
+    }
+  });
+
+  it("falls back to the listing when Firecrawl fails, and never pays for that URL again", async () => {
+    const { deps, http, budget, scraper } = await blockedOpenAi({});
+    try {
+      const run = await runPipeline({ ...deps, http, scrapeBudget: budget });
+      // The listing fallback still happens (its LLM answer isn't recorded in replay-basic).
+      expect(run.errors).toEqual(
+        expect.arrayContaining([
+          "1 event pages blocked (HTTP 401/403): fell back to the source's listing data",
+          "Firecrawl: 1 pages (0 read, 1 failed); 1/10 this month",
+        ]),
+      );
+      await expect(http.getText(OPENAI)).rejects.toMatchObject({ status: 403 });
+      expect(scraper.requested).toEqual([OPENAI]);
+    } finally {
+      deps.store.close();
+    }
+  });
+
+  it("drops a blocked page-source post after MAX_EXTRACT_ATTEMPTS runs", async () => {
+    const deps = await createReplayDeps(FIXTURE);
+    const LIST = "https://uni.example/events";
+    const POST = "https://uni.example/events/ai-hackathon";
+    const source = new PageSource(
+      new PageHttp({ [LIST]: `<a href="${POST}">AI hackathon for university students</a>` }),
+      { name: "Uni", url: LIST, linkPattern: "^https://uni\\.example/events/" },
+      null,
+    );
+    const http = override<Http, "getText">(deps.http, "getText", (url) =>
+      url === POST
+        ? Promise.reject(new HttpError(`GET ${url} failed: HTTP 403`, 403))
+        : deps.http.getText(url),
+    );
+    const fetched = (errors: string[]) =>
+      errors.filter((error) => error.includes("page fetch failed")).length;
+    try {
+      for (let run = 1; run <= MAX_EXTRACT_ATTEMPTS; run++) {
+        expect(fetched((await runPipeline({ ...deps, sources: [source], http })).errors)).toBe(1);
+      }
+      // Failed for good: not fetched again, though the listing still shows it.
+      expect(fetched((await runPipeline({ ...deps, sources: [source], http })).errors)).toBe(0);
+    } finally {
+      deps.store.close();
+    }
   });
 });

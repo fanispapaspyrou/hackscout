@@ -83,6 +83,11 @@ const GONE_STATUSES = new Set([404, 410]);
 
 /** The site refuses automated readers: fall back to the listing text when the source gave one. */
 const BLOCKED_STATUSES = new Set([401, 403]);
+/**
+ * Sources that list a post once and soon drop it (RSS feeds, `page` listings): a blocked post with
+ * no text to read fails after MAX_EXTRACT_ATTEMPTS instead of waiting forever.
+ */
+const NOT_RELISTED = new Set(["rss", "page"]);
 
 /** Blocked pages (with no listing to fall back on) of one source in one run before a notice. */
 export const PAGES_BLOCKED_NOTICE_AFTER = 3;
@@ -251,12 +256,12 @@ export async function enrichPending(
         errors.push(`${label}: page fetch failed: ${message(error)}`);
         if (blocked)
           blockedBySource.set(event.source, (blockedBySource.get(event.source) ?? 0) + 1);
-        // A gone page counts against the event, and so does a blocked RSS post with no text to read:
-        // feeds list only their newest posts, so it would otherwise wait forever. Other sources
+        // A gone page counts against the event, and so does a blocked RSS or `page` post with no text
+        // to read: feeds and listing pages show only their newest posts, so it would otherwise wait forever. Other sources
         // re-list their events while upcoming (and may gain listing text), so they are just retried,
         // as is anything else (site down today).
         const gone = error instanceof HttpError && GONE_STATUSES.has(error.status);
-        if (gone || (blocked && event.source === "rss")) {
+        if (gone || (blocked && NOT_RELISTED.has(event.source))) {
           await store.failExtraction(event.id, MAX_EXTRACT_ATTEMPTS, now());
         } else {
           await store.deferExtraction(event.id, now());
@@ -408,13 +413,13 @@ export async function enrichPending(
   }
   for (const [source, count] of blockedBySource) {
     if (count < PAGES_BLOCKED_NOTICE_AFTER) continue;
-    // Once a month per source. RSS events are dropped after MAX_EXTRACT_ATTEMPTS; others wait.
+    // Once a month per source. RSS and page events are dropped after MAX_EXTRACT_ATTEMPTS; others wait.
     await sendNoticeOnce(
       deps,
       `pages-blocked:${source}:${startedAt.toISOString().slice(0, 7)}`,
       escapeHtml(
         `⚠️ Hackscout: ${String(count)} event pages from source "${source}" refused us this run (HTTP 401/403), so those events can't be checked or alerted. ${
-          source === "rss"
+          NOT_RELISTED.has(source)
             ? `Each is tried ${String(MAX_EXTRACT_ATTEMPTS)} times, then dropped.`
             : "They are retried every run."
         }`,

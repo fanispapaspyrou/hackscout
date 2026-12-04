@@ -13,6 +13,15 @@ function isValidTimeZone(timeZone: string): boolean {
   }
 }
 
+function isValidRegExp(pattern: string): boolean {
+  try {
+    new RegExp(pattern);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export { eventTypeSchema, type EventType } from "./event-type.js";
 
 const minScore = z.number().min(0).max(10);
@@ -63,8 +72,17 @@ export const criteriaSchema = z.strictObject({
       monthlyBudgetUsd: z.number().positive(),
       /** Alerts beyond this wait for the next run, so a backlog never floods the chat. */
       maxAlertsPerRun: z.number().int().positive().default(20),
+      /** Firecrawl pages (blocked pages, `render: true` listings); the free plan has 1,000 a month. */
+      maxFirecrawlPagesPerMonth: z.number().int().nonnegative().default(500),
+      maxFirecrawlPagesPerRun: z.number().int().nonnegative().default(15),
     })
-    .default({ maxLlmCallsPerRun: 60, monthlyBudgetUsd: 1, maxAlertsPerRun: 20 }),
+    .default({
+      maxLlmCallsPerRun: 60,
+      monthlyBudgetUsd: 1,
+      maxAlertsPerRun: 20,
+      maxFirecrawlPagesPerMonth: 500,
+      maxFirecrawlPagesPerRun: 15,
+    }),
   sources: z
     .array(
       z.discriminatedUnion("kind", [
@@ -82,6 +100,17 @@ export const criteriaSchema = z.strictObject({
           longitude: z.number().min(-180).max(180),
         }),
         z.strictObject({ kind: z.literal("hacktrack") }),
+        // A site with no feed: the links on a listing page that match `linkPattern`.
+        z.strictObject({
+          kind: z.literal("page"),
+          ...feedOptions,
+          linkPattern: z
+            .string()
+            .min(1)
+            .refine(isValidRegExp, "must be a valid regular expression"),
+          /** Fetch through Firecrawl (needs FIRECRAWL_API_KEY): for listings built by JavaScript. */
+          render: z.boolean().optional(),
+        }),
       ]),
     )
     .min(1)
