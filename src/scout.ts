@@ -4,15 +4,6 @@ import { join } from "node:path";
 import { z } from "zod";
 import { escapeHtml, formatAlert } from "./alert.js";
 import { keyboardFor } from "./buttons.js";
-import {
-  checkCalendar,
-  FakeCalendar,
-  GoogleCalendar,
-  recordedCalendar,
-  type BusyEvent,
-  type CalendarClient,
-  type CalendarStatus,
-} from "./calendar.js";
 import { loadCriteria, type Criteria } from "./config.js";
 import { openStore, type Store } from "./db/store.js";
 import { enrichPending } from "./enrich.js";
@@ -24,7 +15,6 @@ import { normalizeItem } from "./normalize.js";
 import { sendNoticeOnce } from "./notices.js";
 import { recheckThresholds } from "./recheck.js";
 import { sendReminders } from "./reminders.js";
-import { SETTING_TENTATIVE_HOLD } from "./settings.js";
 import { buildSources } from "./sources/index.js";
 import type { Source } from "./sources/types.js";
 import { FakeMessenger, TelegramError, TelegramMessenger, type Messenger } from "./telegram.js";
@@ -44,7 +34,7 @@ export interface RunSummary {
   errors: string[];
   /**
    * A systemic failure (Telegram unreachable, or the run row could not be written): the CLI exits
-   * non-zero so the scheduled run fails and GitHub emails me. Source or calendar errors don't count.
+   * non-zero so the scheduled run fails and GitHub emails me. Source errors don't count.
    */
   failed: boolean;
 }
@@ -57,7 +47,6 @@ export interface PipelineDeps {
   http: Http;
   llm: LlmClient;
   messenger: Messenger;
-  calendar: CalendarClient;
   now: () => Date;
   mode: RunSummary["mode"];
   /** Firecrawl's page budget, when FIRECRAWL_API_KEY is set: its use is noted on every run. */
@@ -79,7 +68,7 @@ function message(error: unknown): string {
 
 /**
  * One scouting pass: fetch → normalize → rule filter → dedupe/store → page extraction + score →
- * calendar check → alert.
+ * alert.
  */
 export async function runPipeline(deps: PipelineDeps): Promise<RunSummary> {
   const { criteria, store, messenger } = deps;
@@ -116,13 +105,6 @@ export async function runPipeline(deps: PipelineDeps): Promise<RunSummary> {
   }
 
   try {
-    // Published every run, so the Worker follows the latest criteria.yaml.
-    await store.saveSetting(
-      SETTING_TENTATIVE_HOLD,
-      String(criteria.calendar.tentativeHoldOnApply),
-      startedAt,
-    );
-
     for (const [name, error] of fetchErrors) {
       const health = await store.recordSourceRun(name, error, startedAt);
       if (error !== null && health.consecutiveFailures >= SOURCE_BROKEN_AFTER) {
@@ -174,26 +156,14 @@ export async function runPipeline(deps: PipelineDeps): Promise<RunSummary> {
       MAX_ALERT_ATTEMPTS,
       criteria.limits.maxAlertsPerRun,
     );
-    // After the first failed calendar check the rest of the run skips it: an outage or bad token
-    // would fail every call, and the alert goes out with "couldn't check" instead of waiting.
-    let calendarDown = false;
     // A Telegram outage during alerts skips the reminders too; both are retried next run.
     let telegramDown = false;
     for (const event of awaiting) {
       const claim = await store.claimAlert(event.id, messenger.chatId, deps.now());
       if (claim === null) continue; // another run got it first
-      let calendar: CalendarStatus = { kind: "unknown", reason: "calendar unavailable" };
-      if (!calendarDown) {
-        try {
-          calendar = await checkCalendar(deps.calendar, event);
-        } catch (error) {
-          calendarDown = true;
-          errors.push(`calendar: ${message(error)}`);
-        }
-      }
       let html;
       try {
-        html = formatAlert(event, calendar);
+        html = formatAlert(event);
       } catch (error) {
         // This event's data is bad (e.g. an invalid time zone): count it against the event, don't block the rest.
         errors.push(`alert for event ${String(event.id)}: cannot format: ${message(error)}`);
@@ -202,11 +172,8 @@ export async function runPipeline(deps: PipelineDeps): Promise<RunSummary> {
       }
       let sent;
       try {
-        // A just-alerted event is `new` with no calendar entry: Going/I applied, Remind me, Not interested.
-        sent = await messenger.send(
-          html,
-          keyboardFor({ ...event, calendarState: null, calendarEventId: null }, null),
-        );
+        // A just-alerted event is `new`: Going/I applied, Remind me, Not interested.
+        sent = await messenger.send(html, keyboardFor(event, null));
       } catch (error) {
         const failure = error instanceof TelegramError ? error.failure : "systemic";
         errors.push(`alert for event ${String(event.id)}: ${message(error)}`);
@@ -306,7 +273,7 @@ const replayConfigSchema = z.strictObject({
 /** Offline dependencies: recorded HTTP and LLM fixtures, in-memory DB, fake Telegram, frozen clock. */
 export async function createReplayDeps(
   replayDir: string,
-): Promise<PipelineDeps & { messenger: FakeMessenger; llm: ReplayLlm; calendar: FakeCalendar }> {
+): Promise<PipelineDeps & { messenger: FakeMessenger; llm: ReplayLlm }> {
   const criteria = await loadCriteria(replayCriteriaPath(replayDir));
   const config = replayConfigSchema.parse(
     JSON.parse(await readFile(join(replayDir, "replay.json"), "utf8")),
@@ -320,25 +287,9 @@ export async function createReplayDeps(
     http,
     llm: new ReplayLlm(replayDir),
     messenger: new FakeMessenger(),
-    calendar: new FakeCalendar(await loadRecordedBusy(replayDir)),
     now: () => now,
     mode: "replay",
   };
-}
-
-/**
- * Google Calendar is required in production (M6): a missing credential stops the run instead of
- * silently sending every alert with "calendar: couldn't check".
- */
-function calendarFromEnv(env: NodeJS.ProcessEnv, criteria: Criteria): CalendarClient {
-  return new GoogleCalendar(
-    {
-      clientId: requireEnv(env, "GOOGLE_CLIENT_ID"),
-      clientSecret: requireEnv(env, "GOOGLE_CLIENT_SECRET"),
-      refreshToken: requireEnv(env, "GOOGLE_REFRESH_TOKEN"),
-    },
-    criteria.calendar.check,
-  );
 }
 
 function requireEnv(env: NodeJS.ProcessEnv, name: string): string {
@@ -365,7 +316,6 @@ export async function createLiveDeps(
       "TURSO_DATABASE_URL must be a remote database in GitHub Actions, not a local one",
     );
   }
-  const calendar = calendarFromEnv(env, criteria);
   const now = (): Date => new Date();
   const store = await openStore(dbUrl, authToken === "" ? undefined : authToken);
   // Optional: without a key, blocked pages use listing data as before and `render` sources fail.
@@ -394,22 +344,9 @@ export async function createLiveDeps(
     ...(firecrawl === null ? {} : { scrapeBudget: firecrawl.budget }),
     llm: new AnthropicLlm(new Anthropic({ apiKey, timeout: 120_000 })),
     messenger: new TelegramMessenger(botToken, chatId),
-    calendar,
     now,
     mode: "live",
   };
-}
-
-/** Busy blocks from `<dir>/calendar.json` (an empty calendar when the file is missing). */
-export async function loadRecordedBusy(dir: string): Promise<BusyEvent[]> {
-  let text: string;
-  try {
-    text = await readFile(join(dir, "calendar.json"), "utf8");
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
-    throw error;
-  }
-  return recordedCalendar.parse(JSON.parse(text)).busy;
 }
 
 export function replayCriteriaPath(replayDir: string): string {

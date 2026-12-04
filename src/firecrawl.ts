@@ -36,7 +36,7 @@ export class FirecrawlScraper implements Scraper {
   ) {}
 
   async scrapeHtml(url: string): Promise<string> {
-    const fetchFn = this.fetchFn; // plain call: see GoogleCalendar.request
+    const fetchFn = this.fetchFn; // plain call: Workers reject `fetch` invoked with another `this` ("Illegal invocation")
     const response = await fetchFn(FIRECRAWL_SCRAPE_URL, {
       method: "POST",
       headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json" },

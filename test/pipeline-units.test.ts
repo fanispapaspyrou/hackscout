@@ -183,7 +183,6 @@ describe("applyRules", () => {
   });
 });
 
-const FREE = { kind: "free" } as const;
 
 describe("formatAlert", () => {
   it("escapes HTML from source data and lists unverified fields", () => {
@@ -195,7 +194,6 @@ describe("formatAlert", () => {
         ),
         ...NO_DETAILS,
       },
-      FREE,
     );
     expect(html).toContain("<b>AI &lt;Hack&gt; &amp; Co</b>");
     expect(html).toContain("🗓 10 Dec 2026 – 12 Dec 2026 (Europe/Athens)");
@@ -210,7 +208,6 @@ describe("formatAlert", () => {
           ...normalizeItem(item({ startDate: null, endDate: null }), criteria),
           ...NO_DETAILS,
         },
-        FREE,
       ),
     ).toContain("⚠️ dates unknown");
   });

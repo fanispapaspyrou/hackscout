@@ -3,10 +3,10 @@ import type { EventStatus } from "./types.js";
 /**
  * The event status machine (SPEC "Event status machine"):
  *
- *   new ──Going──────────► going (calendar entry)
+ *   new ──Going──────────► going
  *    │  ──Not interested──► dismissed
  *    │  ──Remind me───────► watching ──(same choices; deadline reminders, src/reminders.ts)
- *    └─ I applied ────────► awaiting_result ──Accepted──► accepted (calendar entry)
+ *    └─ I applied ────────► awaiting_result ──Accepted──► accepted
  *                                           └─Rejected──► rejected
  */
 export type StatusAction = "going" | "remind" | "dismiss" | "applied" | "accepted" | "rejected";
@@ -40,8 +40,6 @@ export type DismissReason = (typeof DISMISS_REASONS)[keyof typeof DISMISS_REASON
 export type Press =
   | { kind: "status"; action: StatusAction; eventId: number }
   | { kind: "reason"; reason: DismissReason; eventId: number }
-  /** Retry the calendar entry after a failed insert. */
-  | { kind: "calendar"; eventId: number }
   /** A label-only button: shows the current status. */
   | { kind: "info"; eventId: number };
 
@@ -68,8 +66,6 @@ export function encodePress(press: Press): string {
       if (code === undefined) throw new Error(`no code for ${press.reason}`);
       return `w:${id}:${code}`;
     }
-    case "calendar":
-      return `c:${id}`;
     case "info":
       return `i:${id}`;
   }
@@ -89,7 +85,8 @@ export function decodePress(data: string): Press | null {
     return reason === undefined ? null : { kind: "reason", reason, eventId };
   }
   if (arg !== undefined) return null;
-  if (code === "c") return { kind: "calendar", eventId };
+  // "c:" was the Google Calendar retry button (removed 2026-12); on old messages it shows the status.
+  if (code === "c") return { kind: "info", eventId };
   if (code === "i") return { kind: "info", eventId };
   const action = STATUS_CODES[code];
   return action === undefined ? null : { kind: "status", action, eventId };

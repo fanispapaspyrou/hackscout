@@ -415,7 +415,7 @@ describe("review regressions", () => {
       criteria,
     );
     expect(decideStatus(update, criteria, new Date("2026-12-06T00:00:00Z"))).toBe("closed");
-    const html = formatAlert({ ...event, ...update }, { kind: "free" });
+    const html = formatAlert({ ...event, ...update });
     expect(html).toContain("🎟 Access: Open · register by 5 Dec 2026\n");
   });
 });
@@ -711,7 +711,7 @@ describe("schema migration", () => {
     });
     store.close();
   });
-  it("upgrades a version-2 database to 6: calendar columns, settings, events kept", async () => {
+  it("upgrades a version-2 database to 6: settings added, events kept", async () => {
     const client = createClient({ url: ":memory:" });
     await client.batch(
       [
@@ -730,8 +730,6 @@ describe("schema migration", () => {
     expect(await store.getEvent(1)).toMatchObject({
       title: "Old",
       status: "new",
-      calendarEventId: null,
-      calendarState: null,
     });
     expect(await store.getSetting("x")).toBeNull();
     await store.saveSetting("x", "1", now);

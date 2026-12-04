@@ -11,7 +11,7 @@ export type InlineKeyboard = InlineButton[][];
 /** What the buttons depend on. */
 export type ButtonEvent = Pick<
   ActionableEvent,
-  "id" | "status" | "accessType" | "startsAt" | "endsAt" | "calendarState" | "calendarEventId"
+  "id" | "status" | "accessType"
 >;
 
 const REASON_LABELS: Record<DismissReason, string> = {
@@ -24,21 +24,6 @@ const REASON_LABELS: Record<DismissReason, string> = {
 
 export function reasonLabel(reason: string): string {
   return reason in REASON_LABELS ? REASON_LABELS[reason as DismissReason] : reason;
-}
-
-/** A rejected application whose tentative hold couldn't be deleted. */
-export function needsHoldRemoval(event: ButtonEvent): boolean {
-  return event.status === "rejected" && event.calendarEventId !== null;
-}
-
-/** Going/accepted events whose dates are known but have no confirmed calendar entry yet. */
-export function needsCalendarEntry(event: ButtonEvent): boolean {
-  return (
-    (event.status === "going" || event.status === "accepted") &&
-    event.startsAt !== null &&
-    event.endsAt !== null &&
-    event.calendarState !== "confirmed"
-  );
 }
 
 /**
@@ -59,9 +44,6 @@ export function keyboardFor(event: ButtonEvent, dismissReason: string | null): I
     event.accessType === "application"
       ? status("applied", "✍️ I applied")
       : status("going", "✅ Going");
-  const calendarRow: InlineButton[][] = needsCalendarEntry(event)
-    ? [[{ text: "📅 Add to calendar", data: encodePress({ kind: "calendar", eventId: id }) }]]
-    : [];
 
   switch (event.status) {
     case "new":
@@ -77,21 +59,11 @@ export function keyboardFor(event: ButtonEvent, dismissReason: string | null): I
         [status("accepted", "🎉 Accepted"), status("rejected", "❌ Rejected")],
       ];
     case "going":
-      return [info("✅ Going"), ...calendarRow];
+      return [info("✅ Going")];
     case "accepted":
-      return [info("🎉 Accepted"), ...calendarRow];
+      return [info("🎉 Accepted")];
     case "rejected":
-      return needsHoldRemoval(event)
-        ? [
-            info("❌ Rejected"),
-            [
-              {
-                text: "🗑 Remove calendar hold",
-                data: encodePress({ kind: "calendar", eventId: id }),
-              },
-            ],
-          ]
-        : [info("❌ Rejected")];
+      return [info("❌ Rejected")];
     case "dismissed":
       // No "why?" buttons: nothing used the answers. A reason given on an older message (which
       // still shows those buttons and still works) is shown here.

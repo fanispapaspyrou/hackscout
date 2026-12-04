@@ -4,7 +4,6 @@ import { eventTypeSchema } from "../event-type.js";
 import type {
   AccessType,
   ActionableEvent,
-  CalendarState,
   EventDetails,
   EventStatus,
   LocationTier,
@@ -196,20 +195,12 @@ export interface Store {
   recordDismissReason(eventId: number, reason: string, now: Date): Promise<boolean>;
   /** The reason of the latest `action` row with one, or null. */
   latestReason(eventId: number, action: string): Promise<string | null>;
-  /** Records (or, with nulls, clears) the Google Calendar entry created for the event. */
-  setCalendarEntry(
-    eventId: number,
-    calendarEventId: string | null,
-    state: CalendarState | null,
-    now: Date,
-  ): Promise<void>;
   getSetting(key: string): Promise<string | null>;
   saveSetting(key: string, value: string, now: Date): Promise<void>;
   close(): void;
 }
 
 const stringArray = z.array(z.string());
-const calendarStateSchema = z.enum(["tentative", "confirmed"] satisfies CalendarState[]);
 
 function text(row: Row, column: string): string {
   const value: Value | undefined = row[column];
@@ -281,11 +272,7 @@ function toStoredEvent(row: Row): StoredEvent {
 }
 
 function toActionableEvent(row: Row): ActionableEvent {
-  return {
-    ...toStoredEvent(row),
-    calendarEventId: textOrNull(row, "calendar_event_id"),
-    calendarState: calendarStateSchema.nullable().parse(textOrNull(row, "calendar_state")),
-  };
+  return toStoredEvent(row);
 }
 
 function unversionedTables(tables: readonly string[]): string {
@@ -842,18 +829,6 @@ export class LibsqlStore implements Store {
     });
     const row = result.rows[0];
     return row === undefined ? null : textOrNull(row, "reason");
-  }
-
-  async setCalendarEntry(
-    eventId: number,
-    calendarEventId: string | null,
-    state: CalendarState | null,
-    now: Date,
-  ): Promise<void> {
-    await this.client.execute({
-      sql: `UPDATE events SET calendar_event_id = ?, calendar_state = ?, updated_at = ? WHERE id = ?`,
-      args: [calendarEventId, state, now.toISOString(), eventId],
-    });
   }
 
   async getSetting(key: string): Promise<string | null> {

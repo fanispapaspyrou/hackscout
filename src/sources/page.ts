@@ -20,6 +20,12 @@ const MIN_TITLE_LENGTH = 15;
 /** A listing page lists its newest posts first; older ones are not worth a look. */
 const MAX_ITEMS = 40;
 
+/** Screen-reader hints sites put inside links ("(opens in a new tab)"): not part of the title. */
+const HINT =
+  "(?:link\\s+)?opens?\\s+in\\s+(?:a\\s+)?new\\s+(?:tab|window)|link\\s+is\\s+external|external\\s+link";
+/** Only in parentheses, or as the very end of the link text: never from inside a real title. */
+const LINK_HINT = new RegExp(`\\s*\\(\\s*(?:${HINT})\\s*\\)|\\s*\\b(?:${HINT})\\s*$`, "gi");
+
 /** Each link on the page whose URL matches `pattern`, with its text; first occurrence wins. */
 export function matchingLinks(
   html: string,
@@ -41,7 +47,8 @@ export function matchingLinks(
       continue;
     }
     if (url === pageUrl || !pattern.test(url)) continue;
-    const title = cleanText(decodeEntities((match[3] ?? "").replace(/<[^>]+>/g, " ")));
+    const text = decodeEntities((match[3] ?? "").replace(/<[^>]+>/g, " "));
+    const title = cleanText(text.replace(LINK_HINT, " "));
     if (title.length < MIN_TITLE_LENGTH) continue;
     if (!found.has(url)) found.set(url, title);
   }

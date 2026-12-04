@@ -31,7 +31,7 @@ export class FetchHttp implements Http {
   ) {}
 
   async getJson(url: string): Promise<unknown> {
-    const fetchFn = this.fetchFn; // plain call: see GoogleCalendar.request
+    const fetchFn = this.fetchFn; // plain call: Workers reject `fetch` invoked with another `this` ("Illegal invocation")
     const response = await fetchFn(url, {
       headers: { accept: "application/json", "user-agent": "hackscout/1.0" },
       signal: AbortSignal.timeout(this.timeoutMs),
@@ -43,7 +43,7 @@ export class FetchHttp implements Http {
   }
 
   async getText(url: string): Promise<string> {
-    const fetchFn = this.fetchFn; // plain call: see GoogleCalendar.request
+    const fetchFn = this.fetchFn; // plain call: Workers reject `fetch` invoked with another `this` ("Illegal invocation")
     const response = await fetchFn(url, {
       headers: { accept: "text/html,application/xhtml+xml", "user-agent": "hackscout/1.0" },
       signal: AbortSignal.timeout(this.timeoutMs),

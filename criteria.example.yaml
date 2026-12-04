@@ -62,7 +62,3 @@ sources:
   #   url: https://www.aueb.gr/el/news_archive/8
   #   linkPattern: "^https://www\\.aueb\\.gr/el/content/"
   #   type: conference
-calendar:
-  tentativeHoldOnApply: false
-  # Google calendar ids checked for conflicts ("primary" is your main calendar).
-  check: [primary]

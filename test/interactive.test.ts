@@ -1,21 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { keyboardFor, type ButtonEvent } from "../src/buttons.js";
-import {
-  calendarEntryFor,
-  calendarEntryId,
-  CalendarError,
-  FakeCalendar,
-  GoogleCalendar,
-  type CalendarEntry,
-  type CalendarWriter,
-} from "../src/calendar.js";
 import { parseCriteria } from "../src/config.js";
 import { createClient, type Client } from "@libsql/client";
 import { LibsqlStore, SchemaMismatchError } from "../src/db/store.js";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { normalizeItem } from "../src/normalize.js";
-import { SETTING_TENTATIVE_HOLD } from "../src/settings.js";
 import { decodePress, encodePress, type Press } from "../src/status.js";
 import { FakeCallbackApi, TelegramCallbackApi, setWebhook } from "../src/telegram.js";
 import type { SourceItem } from "../src/types.js";
@@ -64,7 +54,6 @@ describe("callback data", () => {
       { kind: "status", action: "accepted", eventId: 5 },
       { kind: "status", action: "rejected", eventId: 6 },
       { kind: "reason", reason: "location", eventId: 7 },
-      { kind: "calendar", eventId: 8 },
       { kind: "info", eventId: 9 },
     ];
     for (const press of presses) {
@@ -75,6 +64,8 @@ describe("callback data", () => {
     for (const bad of ["", "g", "g:", "g:0", "g:01", "q:1", "g:1:t", "w:1", "w:1:z", "g:1;drop"]) {
       expect(decodePress(bad)).toBeNull();
     }
+    // Old messages may still carry the removed "Add to calendar" button: it now does nothing.
+    expect(decodePress("c:8")).toEqual({ kind: "info", eventId: 8 });
   });
 });
 
@@ -83,10 +74,6 @@ describe("buttons per status", () => {
     id: 1,
     status: "new",
     accessType: "open",
-    startsAt: "2026-12-10T00:00:00Z",
-    endsAt: "2026-12-12T00:00:00Z",
-    calendarState: null,
-    calendarEventId: null,
   };
 
   it("follows the SPEC status machine", () => {
@@ -116,144 +103,6 @@ describe("buttons per status", () => {
       ["🙅 Not interested · Dates"],
     ]);
     expect(texts(keyboardFor({ ...base, status: "below_threshold" }, null))).toEqual([]);
-  });
-
-  it("offers a calendar retry only for going/accepted events with dates and no confirmed entry", () => {
-    const going = { ...base, status: "going" };
-    expect(texts(keyboardFor(going, null))).toEqual([["✅ Going"], ["📅 Add to calendar"]]);
-    expect(texts(keyboardFor({ ...going, calendarState: "confirmed" }, null))).toEqual([
-      ["✅ Going"],
-    ]);
-    expect(texts(keyboardFor({ ...going, startsAt: null }, null))).toEqual([["✅ Going"]]);
-    // Accepted after a tentative hold: the hold still needs confirming.
-    expect(
-      texts(keyboardFor({ ...base, status: "accepted", calendarState: "tentative" }, null)),
-    ).toEqual([["🎉 Accepted"], ["📅 Add to calendar"]]);
-  });
-});
-
-describe("calendar entries", () => {
-  const event = {
-    canonicalUrl: "https://a.devpost.com/",
-    title: "AI Hackathon",
-    startsAt: "2026-12-10T16:00:00.000Z",
-    endsAt: "2026-12-12T15:00:00.000Z",
-    timezone: "Europe/Athens",
-    isOnline: false,
-    locationText: "Athens, Greece",
-    registerUrl: "https://a.devpost.com/register",
-    unverifiedFields: [] as string[],
-  };
-
-  it("uses a stable base32hex id per URL", async () => {
-    const id = await calendarEntryId(event.canonicalUrl);
-    expect(id).toMatch(/^ea[0-9a-v]{26}$/);
-    expect(await calendarEntryId(event.canonicalUrl)).toBe(id);
-    expect(await calendarEntryId("https://b.devpost.com/")).not.toBe(id);
-  });
-
-  it("writes timed entries in the event's zone, and date-only events as all-day", async () => {
-    expect(await calendarEntryFor(event, "confirmed")).toMatchObject({
-      summary: "AI Hackathon",
-      location: "Athens, Greece",
-      state: "confirmed",
-      start: { dateTime: "2026-12-10T16:00:00.000Z", timeZone: "Europe/Athens" },
-      end: { dateTime: "2026-12-12T15:00:00.000Z", timeZone: "Europe/Athens" },
-      description:
-        "Register / apply: https://a.devpost.com/register\nDetails: https://a.devpost.com/\nAdded by Hackscout.",
-    });
-    // Stored as local midnight → 23:59:59; the end date is exclusive in Google.
-    const dateOnly = {
-      ...event,
-      startsAt: "2026-12-30T22:00:00.000Z",
-      endsAt: "2026-12-31T21:59:59.000Z",
-      unverifiedFields: ["time"],
-    };
-    expect(await calendarEntryFor(dateOnly, "tentative")).toMatchObject({
-      summary: "Applied: AI Hackathon",
-      state: "tentative",
-      start: { date: "2026-12-31" },
-      end: { date: "2027-01-01" },
-    });
-    expect(await calendarEntryFor({ ...event, startsAt: null }, "confirmed")).toBeNull();
-  });
-});
-
-describe("GoogleCalendar writes", () => {
-  const credentials = { clientId: "id", clientSecret: "secret", refreshToken: "refresh" };
-  const entry: CalendarEntry = {
-    id: "ea0123456789abcdefghijklmn",
-    summary: "AI Hackathon",
-    description: "d",
-    location: "Online",
-    state: "confirmed",
-    start: { dateTime: "2026-12-10T16:00:00.000Z", timeZone: "Europe/Athens" },
-    end: { dateTime: "2026-12-12T15:00:00.000Z", timeZone: "Europe/Athens" },
-  };
-
-  function fakeGoogle(respond: (method: string, url: string) => Response): {
-    fetchFn: typeof fetch;
-    calls: { method: string; url: string; body: unknown }[];
-  } {
-    const calls: { method: string; url: string; body: unknown }[] = [];
-    const fetchFn = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-      const url = input instanceof Request ? input.url : input.toString();
-      const method = init?.method ?? "GET";
-      if (url.startsWith("https://oauth2.googleapis.com/token")) {
-        return Promise.resolve(Response.json({ access_token: "at", expires_in: 3600 }));
-      }
-      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null;
-      calls.push({ method, url, body });
-      return Promise.resolve(respond(method, url));
-    };
-    return { fetchFn, calls };
-  }
-
-  it("inserts into the primary calendar with the entry's id", async () => {
-    const google = fakeGoogle(() => Response.json({ id: entry.id }));
-    await new GoogleCalendar(credentials, ["primary"], google.fetchFn).upsert(entry);
-    expect(google.calls).toEqual([
-      {
-        method: "POST",
-        url: "https://www.googleapis.com/calendar/v3/calendars/primary/events",
-        body: {
-          id: entry.id,
-          summary: "AI Hackathon",
-          description: "d",
-          location: "Online",
-          start: entry.start,
-          end: entry.end,
-          status: "confirmed",
-        },
-      },
-    ]);
-  });
-
-  it("updates in place when the id already exists (double press, hold → confirmed)", async () => {
-    const google = fakeGoogle((method) =>
-      method === "POST"
-        ? Response.json({ error: { code: 409 } }, { status: 409 })
-        : Response.json({}),
-    );
-    await new GoogleCalendar(credentials, ["primary"], google.fetchFn).upsert(entry);
-    expect(google.calls.map((c) => `${c.method} ${c.url}`)).toEqual([
-      "POST https://www.googleapis.com/calendar/v3/calendars/primary/events",
-      `PUT https://www.googleapis.com/calendar/v3/calendars/primary/events/${entry.id}`,
-    ]);
-    // A full replacement, so all-day ↔ timed changes don't merge into an invalid start/end.
-    expect(google.calls[1]?.body).toMatchObject({ start: entry.start, end: entry.end });
-    expect(google.calls[1]?.body).not.toHaveProperty("id");
-  });
-
-  it("treats an already-deleted entry as removed, and reports other failures", async () => {
-    const gone = fakeGoogle(() => new Response(null, { status: 410 }));
-    await new GoogleCalendar(credentials, ["primary"], gone.fetchFn).remove(entry.id);
-    expect(gone.calls.map((c) => c.method)).toEqual(["DELETE"]);
-
-    const down = fakeGoogle(() => new Response("oops", { status: 503 }));
-    const calendar = new GoogleCalendar(credentials, ["primary"], down.fetchFn);
-    await expect(calendar.upsert(entry)).rejects.toThrow("google calendar insert: HTTP 503");
-    await expect(calendar.remove(entry.id)).rejects.toThrow("google calendar delete: HTTP 503");
   });
 });
 
@@ -323,7 +172,6 @@ describe("TelegramCallbackApi", () => {
 /** A store with one alerted event, and webhook deps around it. */
 async function setup(
   overrides: Partial<SourceItem> = {},
-  calendar: CalendarWriter = new FakeCalendar([]),
 ): Promise<{
   store: LibsqlStore;
   client: Client;
@@ -341,7 +189,6 @@ async function setup(
   const deps: WebhookDeps = {
     store,
     telegram,
-    calendar,
     chatId: CHAT,
     secret: SECRET,
     now: () => now,
@@ -429,80 +276,15 @@ describe("webhook", () => {
     }
   });
 
-  it("keeps the status when the calendar write fails, and offers a retry that works", async () => {
-    let fail = true;
-    const fake = new FakeCalendar([]);
-    const flaky: CalendarWriter = {
-      upsert: (entry) =>
-        fail
-          ? Promise.reject(new CalendarError("google calendar insert: HTTP 503"))
-          : fake.upsert(entry),
-      remove: (id) => fake.remove(id),
-    };
-    const { store, telegram, logs, press } = await setup({}, flaky);
+  it("Going shows just the status; an old calendar button only reports it", async () => {
+    const { store, telegram, press } = await setup();
     try {
       await press("g:1");
-      expect((await store.getEvent(1))?.status).toBe("going");
-      expect(telegram.answers.at(-1)?.text).toBe(
-        "Saved: going. Couldn't add it to your calendar (google calendar insert: HTTP 503).",
-      );
-      expect(logs).toEqual(["calendar write for event 1: google calendar insert: HTTP 503"]);
-      expect(texts(telegram.edits.at(-1)?.keyboard ?? [])).toEqual([
-        ["✅ Going"],
-        ["📅 Add to calendar"],
-      ]);
-
-      fail = false;
-      await press("c:1");
-      expect(telegram.answers.at(-1)?.text).toBe("Added to your calendar.");
-      expect(await store.getEvent(1)).toMatchObject({ calendarState: "confirmed" });
+      expect(telegram.answers.at(-1)?.text).toBe("Saved: going.");
       expect(texts(telegram.edits.at(-1)?.keyboard ?? [])).toEqual([["✅ Going"]]);
-      expect(fake.writes).toHaveLength(1);
-      // The retry button on an old copy of the message does nothing now.
       await press("c:1");
-      expect(fake.writes).toHaveLength(1);
-    } finally {
-      store.close();
-    }
-  });
-
-  it("with tentativeHoldOnApply: holds on apply, confirms the same entry on accept", async () => {
-    const calendar = new FakeCalendar([]);
-    const { store, press } = await setup({ accessType: "application" }, calendar);
-    try {
-      await store.saveSetting(SETTING_TENTATIVE_HOLD, "true", now);
-      await press("a:1");
-      const held = await store.getEvent(1);
-      expect(held).toMatchObject({ status: "awaiting_result", calendarState: "tentative" });
-      await press("y:1");
-      expect(await store.getEvent(1)).toMatchObject({
-        status: "accepted",
-        calendarState: "confirmed",
-        calendarEventId: held?.calendarEventId,
-      });
-      expect(calendar.writes.map((w) => (w.op === "upsert" ? w.entry.summary : w.op))).toEqual([
-        "Applied: AI Hackathon",
-        "AI Hackathon",
-      ]);
-      expect(calendar.entries.size).toBe(1);
-    } finally {
-      store.close();
-    }
-  });
-
-  it("with tentativeHoldOnApply: removes the hold on reject", async () => {
-    const calendar = new FakeCalendar([]);
-    const { store, press } = await setup({ accessType: "application" }, calendar);
-    try {
-      await store.saveSetting(SETTING_TENTATIVE_HOLD, "true", now);
-      await press("a:1");
-      await press("n:1");
-      expect(await store.getEvent(1)).toMatchObject({
-        status: "rejected",
-        calendarEventId: null,
-        calendarState: null,
-      });
-      expect(calendar.entries.size).toBe(0);
+      expect(telegram.answers.at(-1)?.text).toBe("Status: going.");
+      expect((await store.getEvent(1))?.status).toBe("going");
     } finally {
       store.close();
     }
@@ -559,41 +341,6 @@ describe("webhook", () => {
     }
   });
 
-  it("on reject, deletes the hold by its id even if it was never stored, and retries a failed delete", async () => {
-    let fail = true;
-    const removed: string[] = [];
-    const calendar: CalendarWriter = {
-      // The hold insert "times out" after Google made it: nothing is stored.
-      upsert: () => Promise.reject(new CalendarError("google calendar insert: timed out")),
-      remove: (id) => {
-        if (fail) return Promise.reject(new CalendarError("google calendar delete: HTTP 503"));
-        removed.push(id);
-        return Promise.resolve();
-      },
-    };
-    const { store, telegram, press } = await setup({ accessType: "application" }, calendar);
-    try {
-      await store.saveSetting(SETTING_TENTATIVE_HOLD, "true", now);
-      await press("a:1");
-      expect(await store.getEvent(1)).toMatchObject({ calendarEventId: null });
-      await press("n:1");
-      const id = await calendarEntryId(item.url);
-      expect(await store.getEvent(1)).toMatchObject({ status: "rejected", calendarEventId: id });
-      expect(texts(telegram.edits.at(-1)?.keyboard ?? [])).toEqual([
-        ["❌ Rejected"],
-        ["🗑 Remove calendar hold"],
-      ]);
-      fail = false;
-      await press("c:1");
-      expect(removed).toEqual([id]);
-      expect(telegram.answers.at(-1)?.text).toBe("Calendar hold removed.");
-      expect(await store.getEvent(1)).toMatchObject({ calendarEventId: null });
-      expect(texts(telegram.edits.at(-1)?.keyboard ?? [])).toEqual([["❌ Rejected"]]);
-    } finally {
-      store.close();
-    }
-  });
-
   it("checks the schema only for authentic requests: mismatch → 500, DB down → toast", async () => {
     const { store, deps, telegram } = await setup();
     try {
@@ -645,15 +392,12 @@ describe("worker bundle", () => {
     expect(nodeImports).toEqual([]);
   });
 
-  it("refuses to run without the Google credentials (required in production)", async () => {
+  it("refuses to run without its required secrets, naming the missing one", async () => {
     const { default: worker } = await import("../worker/index.js");
     const env = {
       TELEGRAM_BOT_TOKEN: "t",
       TELEGRAM_CHAT_ID: CHAT,
-      TELEGRAM_WEBHOOK_SECRET: SECRET,
       TURSO_DATABASE_URL: "libsql://unused.invalid",
-      GOOGLE_CLIENT_ID: "id",
-      GOOGLE_CLIENT_SECRET: "secret",
     };
     const errors: unknown[] = [];
     const original = console.error;
@@ -666,6 +410,6 @@ describe("worker bundle", () => {
     } finally {
       console.error = original;
     }
-    expect(errors).toEqual(["worker misconfigured: missing GOOGLE_REFRESH_TOKEN"]);
+    expect(errors).toEqual(["worker misconfigured: missing TELEGRAM_WEBHOOK_SECRET"]);
   });
 });
