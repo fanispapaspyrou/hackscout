@@ -49,6 +49,51 @@ export function dedupeHash(
     .digest("hex");
 }
 
+// Region codes Intl names that are not countries: EU, Eurozone, UN, outlying/unknown regions, pseudo-locales.
+const NOT_COUNTRIES = /^(EU|EZ|UN|Q[M-Z]|X[A-Z]|ZZ)$/;
+// Short and older forms listings use that Intl does not produce.
+const COUNTRY_ALIASES = [
+  "USA",
+  "US",
+  "U.S.",
+  "U.S.A.",
+  "UK",
+  "UAE",
+  "Turkey",
+  "Czech Republic",
+  "Ivory Coast",
+  "Kosovo",
+];
+
+/** Folded English names of every country (from Intl, no list to maintain) plus common short forms. */
+const COUNTRY_NAMES: ReadonlySet<string> = (() => {
+  const names = new Intl.DisplayNames(["en"], { type: "region" });
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const found = new Set<string>(COUNTRY_ALIASES.map(foldText));
+  for (const a of letters) {
+    for (const b of letters) {
+      const code = a + b;
+      if (NOT_COUNTRIES.test(code)) continue;
+      const name = names.of(code);
+      if (name !== undefined && name !== code) found.add(foldText(name));
+    }
+  }
+  return found;
+})();
+
+/**
+ * True when a comma-separated part of the text is exactly another country's name
+ * ("Athens, Georgia, United States"). Whole parts only: Athens venues and streets are often named
+ * after countries ("Panama Street", "Cyprus embassy"), and "us" is an ordinary word.
+ */
+function namesOtherCountry(text: string, home: string): boolean {
+  const homeFolded = foldText(home);
+  return text
+    .split(",")
+    .map(foldText)
+    .some((part) => part !== homeFolded && COUNTRY_NAMES.has(part));
+}
+
 export function locationTier(
   item: Pick<SourceItem, "isOnline" | "locationText">,
   home: Criteria["home"],
@@ -58,8 +103,13 @@ export function locationTier(
   const hasCountry = containsPhrase(item.locationText, home.country);
   if (hasCity && hasCountry) return { tier: "local", certain: true };
   if (hasCountry) return { tier: "country", certain: true };
-  // A city name alone is ambiguous (Athens, GA): keep it local but flag it.
-  if (hasCity) return { tier: "local", certain: false };
+  if (hasCity) {
+    // The home city's name in another country (Athens, Georgia, United States) is abroad.
+    if (namesOtherCountry(item.locationText, home.country))
+      return { tier: "abroad", certain: true };
+    // A city name alone is ambiguous (Athens, GA): keep it local but flag it.
+    return { tier: "local", certain: false };
+  }
   return { tier: "abroad", certain: true };
 }
 
