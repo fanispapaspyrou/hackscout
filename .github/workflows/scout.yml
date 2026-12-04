@@ -46,3 +46,5 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          # Optional: blocked pages and `render: true` page sources (capped in criteria.yaml limits).
+          FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}

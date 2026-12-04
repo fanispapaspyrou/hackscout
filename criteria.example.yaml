@@ -27,6 +27,9 @@ limits:
   maxLlmCallsPerRun: 60
   monthlyBudgetUsd: 1
   maxAlertsPerRun: 20
+  # Firecrawl pages (only with FIRECRAWL_API_KEY): blocked event pages and `render: true` sources.
+  maxFirecrawlPagesPerMonth: 500
+  maxFirecrawlPagesPerRun: 15
 sources:
   - kind: devpost
   - kind: mlh
@@ -51,6 +54,14 @@ sources:
   # - kind: ics
   #   url: https://example.org/events.ics
   #   name: Uni robotics lab
+  # A site with no feed: the links on a listing page whose URL matches linkPattern become event
+  # candidates, titled by their link text. `render: true` fetches it through Firecrawl (for pages
+  # built by JavaScript; needs FIRECRAWL_API_KEY, 1 page a run).
+  # - kind: page
+  #   name: AUEB events
+  #   url: https://www.aueb.gr/el/news_archive/8
+  #   linkPattern: "^https://www\\.aueb\\.gr/el/content/"
+  #   type: conference
 calendar:
   tentativeHoldOnApply: false
   # Google calendar ids checked for conflicts ("primary" is your main calendar).

@@ -16,6 +16,7 @@ import {
 import { loadCriteria, type Criteria } from "./config.js";
 import { openStore, type Store } from "./db/store.js";
 import { enrichPending } from "./enrich.js";
+import { FirecrawlFallbackHttp, FirecrawlScraper, ScrapeBudget } from "./firecrawl.js";
 import { applyRules } from "./filter.js";
 import { FetchHttp, ReplayHttp, type Http } from "./http.js";
 import { AnthropicLlm, ReplayLlm, type LlmClient } from "./llm.js";
@@ -52,13 +53,15 @@ export interface PipelineDeps {
   criteria: Criteria;
   sources: Source[];
   store: Store;
-  /** Event pages for extraction (sources hold their own Http). */
+  /** Event pages for extraction (sources hold their own Http); Firecrawl-backed when configured. */
   http: Http;
   llm: LlmClient;
   messenger: Messenger;
   calendar: CalendarClient;
   now: () => Date;
   mode: RunSummary["mode"];
+  /** Firecrawl's page budget, when FIRECRAWL_API_KEY is set: its use is noted on every run. */
+  scrapeBudget?: ScrapeBudget;
 }
 
 /** A `claimed` alert older than this is stuck, not just being sent by an overlapping run. */
@@ -243,6 +246,19 @@ export async function runPipeline(deps: PipelineDeps): Promise<RunSummary> {
         failed = true;
       });
     }
+
+    if (deps.scrapeBudget !== undefined) {
+      errors.push(...deps.scrapeBudget.notes());
+      if (deps.scrapeBudget.capReached === "month") {
+        const month = startedAt.toISOString().slice(0, 7);
+        await sendNoticeOnce(
+          deps,
+          `firecrawl:${month}`,
+          `⚠️ Hackscout: Firecrawl's monthly cap (${String(criteria.limits.maxFirecrawlPagesPerMonth)} pages) is reached. Blocked pages fall back to listing data until next month; raise limits.maxFirecrawlPagesPerMonth to change it.`,
+          errors,
+        );
+      }
+    }
   } catch (error) {
     errors.push(`pipeline: ${message(error)}`);
     throw error;
@@ -350,13 +366,32 @@ export async function createLiveDeps(
     );
   }
   const calendar = calendarFromEnv(env, criteria);
-  const http = new FetchHttp();
   const now = (): Date => new Date();
+  const store = await openStore(dbUrl, authToken === "" ? undefined : authToken);
+  // Optional: without a key, blocked pages use listing data as before and `render` sources fail.
+  const firecrawlKey = env.FIRECRAWL_API_KEY;
+  // Sources keep the plain fetch: feed URLs can hold secret tokens and must not go to Firecrawl.
+  const sourceHttp = new FetchHttp();
+  let http: Http = sourceHttp;
+  let firecrawl: FirecrawlFallbackHttp | null = null;
+  if (firecrawlKey !== undefined && firecrawlKey !== "") {
+    const budget = new ScrapeBudget(
+      store,
+      {
+        perMonth: criteria.limits.maxFirecrawlPagesPerMonth,
+        perRun: criteria.limits.maxFirecrawlPagesPerRun,
+      },
+      now,
+    );
+    firecrawl = new FirecrawlFallbackHttp(sourceHttp, new FirecrawlScraper(firecrawlKey), budget);
+    http = firecrawl;
+  }
   return {
     criteria,
-    sources: buildSources(criteria, http, now),
-    store: await openStore(dbUrl, authToken === "" ? undefined : authToken),
+    sources: buildSources(criteria, sourceHttp, now, firecrawl),
+    store,
     http,
+    ...(firecrawl === null ? {} : { scrapeBudget: firecrawl.budget }),
     llm: new AnthropicLlm(new Anthropic({ apiKey, timeout: 120_000 })),
     messenger: new TelegramMessenger(botToken, chatId),
     calendar,
