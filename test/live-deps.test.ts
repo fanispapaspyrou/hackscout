@@ -11,15 +11,19 @@ const BASE = {
 };
 
 describe("createLiveDeps", () => {
-  it("requires the Google credentials in production, naming the variable but not any value", async () => {
-    const env = { ...BASE, GOOGLE_CLIENT_ID: "client-id-value", GOOGLE_CLIENT_SECRET: "s3cret" };
+  it("names a missing variable but never any value", async () => {
+    const env = {
+      TELEGRAM_BOT_TOKEN: "s3cret",
+      TELEGRAM_CHAT_ID: BASE.TELEGRAM_CHAT_ID,
+      TURSO_DATABASE_URL: BASE.TURSO_DATABASE_URL,
+    };
     const error = await createLiveDeps(CRITERIA, env).then(
       () => null,
       (reason: unknown) => reason,
     );
     expect(error).toBeInstanceOf(Error);
     const text = error instanceof Error ? error.message : "";
-    expect(text).toBe("missing environment variable GOOGLE_REFRESH_TOKEN");
+    expect(text).toBe("missing environment variable ANTHROPIC_API_KEY");
     expect(text).not.toContain("s3cret");
   });
 
@@ -28,9 +32,6 @@ describe("createLiveDeps", () => {
       ...BASE,
       GITHUB_ACTIONS: "true",
       TURSO_DATABASE_URL: "file:events.db",
-      GOOGLE_CLIENT_ID: "id",
-      GOOGLE_CLIENT_SECRET: "secret",
-      GOOGLE_REFRESH_TOKEN: "refresh",
     };
     await expect(createLiveDeps(CRITERIA, env)).rejects.toThrow(/must be a remote database/);
   });

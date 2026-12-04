@@ -112,11 +112,5 @@ export interface StoredEvent extends ScoutedEvent, EventDetails {
   status: string;
 }
 
-/** What the Google Calendar holds for an event: a tentative "Applied" hold or the confirmed entry. */
-export type CalendarState = "tentative" | "confirmed";
-
-/** An event as the webhook sees it: with the calendar entry it created, if any. */
-export interface ActionableEvent extends StoredEvent {
-  calendarEventId: string | null;
-  calendarState: CalendarState | null;
-}
+/** An event as the webhook sees it. */
+export type ActionableEvent = StoredEvent;

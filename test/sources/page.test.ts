@@ -65,6 +65,30 @@ describe("PageSource", () => {
     ).toEqual([{ url: "https://site.example/e/1", title: "Spring Hackathon 2027 & demo day" }]);
   });
 
+  it("drops screen-reader hints such as '(opens in a new tab)' from titles", () => {
+    const html = `
+      <a href="/e/1">Looking forward to AI Hackathon Greece 2027! (opens in a new tab)</a>
+      <a href="/e/2">Spring School on Robotics <span class="sr-only">Opens in new window</span></a>
+      <a href="/e/3">Summer Data Challenge (Link is external)</a>
+      <a href="/e/4">(opens in a new tab)</a>
+      <a href="/e/5">Workshop on external links and citations</a>
+      <a href="/e/6">External Link Prediction Workshop 2027</a>
+      <a href="/e/7">Masterclass: the shop that opens in new window displays</a>`;
+    expect(
+      matchingLinks(html, "https://site.example/list", /^https:\/\/site\.example\/e\//),
+    ).toEqual([
+      { url: "https://site.example/e/1", title: "Looking forward to AI Hackathon Greece 2027!" },
+      { url: "https://site.example/e/2", title: "Spring School on Robotics" },
+      { url: "https://site.example/e/3", title: "Summer Data Challenge" },
+      { url: "https://site.example/e/5", title: "Workshop on external links and citations" },
+      { url: "https://site.example/e/6", title: "External Link Prediction Workshop 2027" },
+      {
+        url: "https://site.example/e/7",
+        title: "Masterclass: the shop that opens in new window displays",
+      },
+    ]);
+  });
+
   it("fails loudly when no link matches (site changed or wrong pattern)", async () => {
     const source = new PageSource(new PageHttp({ [AUEB]: "<p>empty</p>" }), config, null);
     await expect(source.fetch()).rejects.toThrow(/no links match/);

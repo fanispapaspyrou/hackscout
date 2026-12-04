@@ -86,7 +86,7 @@ export class TelegramMessenger implements Messenger {
     let response: Response;
     let body: unknown;
     try {
-      const fetchFn = this.fetchFn; // plain call: see GoogleCalendar.request
+      const fetchFn = this.fetchFn; // plain call: Workers reject `fetch` invoked with another `this` ("Illegal invocation")
       response = await fetchFn(`https://api.telegram.org/bot${this.botToken}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },

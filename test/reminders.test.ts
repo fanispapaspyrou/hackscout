@@ -36,8 +36,6 @@ const event: ActionableEvent = {
   applyDeadline: "2027-01-31T21:59:59.000Z",
   // Results by 10 Feb: a date-only results date is stored at 00:00 Athens time.
   resultsDate: "2027-02-09T22:00:00.000Z",
-  calendarEventId: null,
-  calendarState: null,
 };
 
 const at = (iso: string): Date => new Date(iso);

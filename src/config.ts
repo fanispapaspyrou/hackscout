@@ -53,14 +53,6 @@ export const criteriaSchema = z.strictObject({
     cityAliases: z.array(z.string().trim().min(1)).optional(),
     timezone: z.string().refine(isValidTimeZone, "must be an IANA time zone, e.g. Europe/Athens"),
   }),
-  calendar: z
-    .strictObject({
-      /** Add a tentative "Applied: …" hold when I press "I applied". */
-      tentativeHoldOnApply: z.boolean().default(false),
-      /** Google calendar ids checked for conflicts ("primary" is my main calendar). */
-      check: z.array(z.string().min(1)).min(1).default(["primary"]),
-    })
-    .default({ tentativeHoldOnApply: false, check: ["primary"] }),
   minScore: z
     .strictObject({ local: minScore, country: minScore, abroad: minScore, online: minScore })
     .default({ local: 5, country: 7, abroad: 9, online: 6 }),

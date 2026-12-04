@@ -21,13 +21,12 @@ function data(keyboard: InlineKeyboard | undefined, label: string): string {
 // docs/SPEC.md "End-to-end acceptance test", steps 4 (buttons), 6 and 7: the scout run sends alerts
 // with buttons, then Telegram callbacks go through the Worker's webhook handler against the same DB.
 describe("button presses in replay mode", () => {
-  it("I applied → Accepted moves the status and inserts one calendar entry", async () => {
+  it("I applied → Accepted moves the status", async () => {
     const deps = await createReplayDeps(FIXTURE);
     const telegram = new FakeCallbackApi();
     const webhook: WebhookDeps = {
       store: deps.store,
       telegram,
-      calendar: deps.calendar,
       chatId: deps.messenger.chatId,
       secret: SECRET,
       now: deps.now,
@@ -82,34 +81,17 @@ describe("button presses in replay mode", () => {
         ["⏳ Applied · waiting for results"],
         ["🎉 Accepted", "❌ Rejected"],
       ]);
-      // tentativeHoldOnApply is off by default: nothing written yet.
-      expect(deps.calendar.writes).toEqual([]);
-
-      // Step 7: Accepted → accepted, exactly one calendar insert with (b)'s span.
+      // Step 7: Accepted → accepted.
       expect(await press(data(afterApply?.keyboard, "🎉 Accepted"), athens.messageId)).toBe(
-        "Saved: accepted. Added to your calendar.",
+        "Saved: accepted.",
       );
-      expect(await deps.store.getEvent(athensId)).toMatchObject({
-        status: "accepted",
-        calendarState: "confirmed",
-      });
-      expect(deps.calendar.writes).toHaveLength(1);
-      expect(deps.calendar.writes[0]).toMatchObject({
-        op: "upsert",
-        entry: {
-          summary: "Athens Robotics Challenge 2027",
-          state: "confirmed",
-          start: { dateTime: "2027-02-20T07:00:00.000Z", timeZone: "Europe/Athens" },
-          end: { dateTime: "2027-02-22T16:00:00.000Z", timeZone: "Europe/Athens" },
-        },
-      });
+      expect((await deps.store.getEvent(athensId))?.status).toBe("accepted");
       expect(labels(telegram.edits.at(-1)?.keyboard)).toEqual([["🎉 Accepted"]]);
 
-      // Pressing it again (double tap or a redelivered update): no second insert.
+      // Pressing it again (double tap or a redelivered update) changes nothing.
       expect(await press(data(afterApply?.keyboard, "🎉 Accepted"), athens.messageId)).toBe(
         "Already accepted.",
       );
-      expect(deps.calendar.writes).toHaveLength(1);
 
       // Remind me on (a) → watching.
       const onlineId = Number(data(online.keyboard, "🔔 Remind me").split(":")[1]);
@@ -165,7 +147,6 @@ describe("button presses in replay mode", () => {
     const webhook: WebhookDeps = {
       store: deps.store,
       telegram,
-      calendar: deps.calendar,
       chatId: deps.messenger.chatId,
       secret: SECRET,
       now: deps.now,

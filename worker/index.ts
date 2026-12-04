@@ -1,5 +1,4 @@
 import { createClient } from "@libsql/client/web";
-import { GoogleCalendar } from "../src/calendar.js";
 import { LibsqlStore } from "../src/db/store.js";
 import { TelegramCallbackApi } from "../src/telegram.js";
 import { handleWebhook } from "../src/webhook.js";
@@ -14,9 +13,6 @@ export interface Env {
   TELEGRAM_WEBHOOK_SECRET?: string;
   TURSO_DATABASE_URL?: string;
   TURSO_AUTH_TOKEN?: string;
-  GOOGLE_CLIENT_ID?: string;
-  GOOGLE_CLIENT_SECRET?: string;
-  GOOGLE_REFRESH_TOKEN?: string;
 }
 
 const REQUIRED = [
@@ -24,9 +20,6 @@ const REQUIRED = [
   "TELEGRAM_CHAT_ID",
   "TELEGRAM_WEBHOOK_SECRET",
   "TURSO_DATABASE_URL",
-  "GOOGLE_CLIENT_ID",
-  "GOOGLE_CLIENT_SECRET",
-  "GOOGLE_REFRESH_TOKEN",
 ] as const;
 
 export default {
@@ -37,18 +30,12 @@ export default {
       TELEGRAM_CHAT_ID,
       TELEGRAM_WEBHOOK_SECRET,
       TURSO_DATABASE_URL,
-      GOOGLE_CLIENT_ID,
-      GOOGLE_CLIENT_SECRET,
-      GOOGLE_REFRESH_TOKEN,
     } = env;
     if (
       !TELEGRAM_BOT_TOKEN ||
       !TELEGRAM_CHAT_ID ||
       !TELEGRAM_WEBHOOK_SECRET ||
-      !TURSO_DATABASE_URL ||
-      !GOOGLE_CLIENT_ID ||
-      !GOOGLE_CLIENT_SECRET ||
-      !GOOGLE_REFRESH_TOKEN
+      !TURSO_DATABASE_URL
     ) {
       // Names only, never values.
       console.error(`worker misconfigured: missing ${missing.join(", ")}`);
@@ -67,18 +54,6 @@ export default {
         // Only the cron migrates; a Worker deployed against another schema version must not write.
         checkSchema: () => store.checkSchema(),
         telegram: new TelegramCallbackApi(TELEGRAM_BOT_TOKEN),
-        calendar: new GoogleCalendar(
-          {
-            clientId: GOOGLE_CLIENT_ID,
-            clientSecret: GOOGLE_CLIENT_SECRET,
-            refreshToken: GOOGLE_REFRESH_TOKEN,
-          },
-          ["primary"],
-          fetch,
-          Date.now,
-          // Telegram drops answers to old presses; keep the worst case (token + insert + update) short.
-          4_000,
-        ),
         chatId: TELEGRAM_CHAT_ID,
         secret: TELEGRAM_WEBHOOK_SECRET,
         now: () => new Date(),

@@ -88,7 +88,7 @@ export const SCHEMA: readonly string[] = [
     -- LLM calls on this page that returned nothing usable (refusal, cut off, bad JSON).
     extract_attempts INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL,
-    -- Google Calendar entry created by a button press (going / accepted / tentative hold).
+    -- Unused since 2026-12 (Google Calendar was removed); kept so existing databases need no migration.
     calendar_event_id TEXT,
     calendar_state TEXT CHECK (calendar_state IN ('tentative', 'confirmed')),
     -- The source's listing data as text (Devpost API); extraction evidence when the page blocks us.
