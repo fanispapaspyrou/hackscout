@@ -80,6 +80,17 @@ describe("locationTier", () => {
     [{ isOnline: false, locationText: "Thessaloniki, Greece" }, "country", true],
     [{ isOnline: false, locationText: "Berlin, Germany" }, "abroad", true],
     [{ isOnline: false, locationText: "Athens, GA" }, "local", false],
+    [{ isOnline: false, locationText: "Athens, Georgia, United States" }, "abroad", true],
+    [{ isOnline: false, locationText: "Athens, OH, USA" }, "abroad", true],
+    [{ isOnline: false, locationText: "Athens, Ohio, U.S." }, "abroad", true],
+    [{ isOnline: false, locationText: "Athens, Attica" }, "local", false],
+    [{ isOnline: false, locationText: "Athens, Turkey" }, "abroad", true],
+    // Country words inside an Athens address or sentence are not a country.
+    [{ isOnline: false, locationText: "Join us in Athens" }, "local", false],
+    [{ isOnline: false, locationText: "Athens, Panama Street" }, "local", false],
+    [{ isOnline: false, locationText: "Athens, Chad Hall" }, "local", false],
+    [{ isOnline: false, locationText: "Athens; also online from Italy" }, "local", false],
+    [{ isOnline: false, locationText: "Athens, Attica (U.S. Embassy)" }, "local", false],
   ] as const)("%j → %s", (input, tier, certain) => {
     expect(locationTier(input, home)).toEqual({ tier, certain });
   });
