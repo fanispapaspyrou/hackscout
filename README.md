@@ -1,5 +1,7 @@
 # Hackscout
 
+> **Retired (December 2026): this was the prototype for [Lineup](https://github.com/fanispapaspyrou/lineup).** Hackscout was a single-user Telegram agent I built for myself. Once it worked, I rebuilt the idea as Lineup ([meetlineup.app](https://www.meetlineup.app)): it scouts once for everyone and scores each event 0–10 per person. The code here still runs offline (`npm run replay`, `npm run e2e`), but production is shut down: the daily scout is disabled, the Cloudflare Worker is deleted and the Telegram webhook is removed.
+
 A personal scout that checks hackathon and event platforms every day, keeps only what matches your criteria, works out the real dates, deadlines and how to apply, and sends you a Telegram message with buttons.
 
 It is built to be **cheap** (target: under $1/month) and **accurate**: every date and link it shows is backed by a quote from the event page, and anything it can't verify is marked "⚠️ unverified" instead of guessed.
@@ -48,7 +50,7 @@ cp .env.example .env
 
 Edit `criteria.yaml` (your profile, interests, keywords, home city, score thresholds, sources, budget caps) and fill in `.env`. Both are git-ignored. Try it offline first with `npm run replay`.
 
-Production runs on GitHub Actions (daily) and a Cloudflare Worker (buttons). The full checklist is in [docs/DEPLOY.md](docs/DEPLOY.md).
+Production ran on GitHub Actions (daily) and a Cloudflare Worker (buttons) until December 2026. The deploy checklist is kept for reference in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Cost guard
 

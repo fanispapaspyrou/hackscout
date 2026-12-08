@@ -1,5 +1,7 @@
 # Deploy (M6)
 
+> **Historical (2026-12-08):** Hackscout is retired and its production setup is shut down. This runbook is kept for reference.
+
 Two pieces share one Turso database: the daily scout (GitHub Actions, `.github/workflows/scout.yml`) and the button webhook (Cloudflare Worker, `wrangler.toml` → `worker/index.ts`). The scout migrates the schema; the Worker refuses to run against another version, so **run the scout once before the Worker gets its first press** after a schema change.
 
 **After any merge that bumps `SCHEMA_VERSION`** (`src/db/schema.ts`): run the scout (`gh workflow run scout.yml`) and then `npm run worker:deploy` right after. Until both are done, button presses get a "schema mismatch" error and Telegram retries them later, so nothing is lost.
