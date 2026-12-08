@@ -1,5 +1,7 @@
 # Hackscout
 
+> **Retired (December 2026): this was the prototype for [Lineup](https://github.com/fanispapaspyrou/lineup).** Hackscout was a single-user Telegram agent I built for myself. Once it worked, I rebuilt the idea as Lineup ([meetlineup.app](https://www.meetlineup.app)): it scouts once for everyone and scores each event 0–10 per person. The code here still runs offline (`npm run replay`, `npm run e2e`), but the production scout, Worker and bot are shut down.
+
 A personal scout that checks hackathon and event platforms every day, keeps only what matches your criteria, works out the real dates, deadlines and how to apply, and sends you a Telegram message with buttons.
 
 It is built to be **cheap** (target: under $1/month) and **accurate**: every date and link it shows is backed by a quote from the event page, and anything it can't verify is marked "⚠️ unverified" instead of guessed.

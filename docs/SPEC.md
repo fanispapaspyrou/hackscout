@@ -1,5 +1,7 @@
 # Hackscout — Spec
 
+> **Status (2026-12-08): retired.** Hackscout was the prototype for [Lineup](https://github.com/fanispapaspyrou/lineup). The daily scout is disabled, the Cloudflare Worker and Telegram webhook are deleted, the repository secrets are removed and the repo is archived. The spec below describes the system as it was built.
+
 ## Goal
 
 A personal agent that scouts curated platforms daily for events, conferences, competitions, hackathons and opportunities. It keeps only those that match my YAML criteria. For each match it works out when it is, whether it is open or needs an application, how to register or apply, and the deadlines. Then it sends me an interactive Telegram alert. It must be **as cheap as possible** (target: under $1/month all-in) and **accurate**: no hallucinated dates or links.
